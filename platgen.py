@@ -79,8 +79,8 @@ L_STREET = "STREETS"
 # The drafted sheet is rendered ONCE with these enlargements; the mobile tract
 # zoom PNG is a crop of that same render. Scaling is therefore applied exactly
 # once -- never compounded by a second render pass.
-MOBILE_TEXT_SCALE = 2.10          # bearings, monuments, POB: the 2.1x lane
-_TRACT_CROP_FRACTIONS = (0.19, 0.27, 0.66, 0.66)  # L, T, R, B
+MOBILE_TEXT_SCALE = 1.15          # crisp 1:1 draftsman lettering (no 2.1x ballooning)
+_TRACT_CROP_FRACTIONS = (0.16, 0.04, 0.69, 0.69)  # L, T, R, B (full map window)
 _MIN_CROP_PX = 16
 
 
@@ -90,12 +90,12 @@ def mobile_text_scale(layer: str, raw_size: float) -> float:
     if layer in (L_BEARING, L_MONUMENT, L_POB):
         return raw * MOBILE_TEXT_SCALE
     if layer in (L_BUILDING, L_STREET, L_ADJOINER):
-        return raw * 1.75
+        return raw * 1.10
     if raw <= 5.2:
-        return raw * 1.65
+        return raw * 1.05
     if raw <= 7.0:
-        return raw * 1.50
-    return raw * 1.35
+        return raw * 1.05
+    return raw * 1.05
 
 
 def tract_crop_box(width: int, height: int) -> tuple[int, int, int, int]:
@@ -140,14 +140,14 @@ def op_rect(layer, x, y, w, h, lw=0.5, color="#000000", ls="-"):
 def choose_scale(width_ft: float, height_ft: float, map_w_in: float, map_h_in: float) -> float:
     """
     Pick a standard engineering scale (10/20/30/40/50/60/100/200 ft per inch)
-    that fills ~55-72% of the map window while leaving room for adjoining lots,
+    that fills ~78-84% of the map window while leaving room for adjoining lots,
     street rights-of-way, and exterior bearing/dimension callouts.
     """
-    usable_w = map_w_in * 0.72
-    usable_h = map_h_in * 0.72
+    usable_w = map_w_in * 0.82
+    usable_h = map_h_in * 0.82
     need = max(width_ft / usable_w, height_ft / usable_h)
     for s in FT_PER_INCH_CHOICES:
-        if s >= need:
+        if s >= need * 0.90:
             return float(s)
     return float(math.ceil(need / 100.0) * 100)
 
@@ -311,12 +311,14 @@ def build_sheet(ctx: PlatContext) -> list[dict]:
         +--------------------------------------------------------------+
     """
     ops: list[dict] = []
+    prof = _state_profile(ctx)
 
     # ── sheet border (item 1: no larger than 30"x36") ────────────
     m = 1.0
     ops.append(op_rect(L_BORDER, m, m, SHEET_W - 2 * m, SHEET_H - 2 * m, lw=1.6))
     ops.append(op_rect(L_BORDER, m + 0.12, m + 0.12,
                        SHEET_W - 2 * m - 0.24, SHEET_H - 2 * m - 0.24, lw=0.6))
+    ops.extend(_draftsman_ticks(m, m, SHEET_W - 2 * m, SHEET_H - 2 * m, lw=0.6, arm=0.22))
 
     # ── zone rectangles ─────────────────────────────────────────
     LEFT_X, LEFT_W = 1.1, 3.5
@@ -392,28 +394,33 @@ def build_sheet(ctx: PlatContext) -> list[dict]:
                 cx_a, cy_a = adj.get("centroid", g.centroid(aring))
                 tp_a = T((cx_a, cy_a))
                 # Pull distant adjoiner centroid smoothly into the exterior margin of the map
-                # while keeping it strictly outside the subject parcel and away from M1..M6
+                # while keeping it strictly inside MAP_X..MAP_X+MAP_W and outside the subject parcel
                 tp_a = (
-                    max(MAP_X + 1.35, min(MAP_X + MAP_W - 1.35, tp_a[0])),
-                    max(MAP_Y + 1.10, min(MAP_Y + MAP_H - 0.95, tp_a[1])),
+                    max(MAP_X + 1.65, min(MAP_X + MAP_W - 1.65, tp_a[0])),
+                    max(MAP_Y + 1.20, min(MAP_Y + MAP_H - 1.10, tp_a[1])),
                 )
-                # Ensure it is not inside subject tract and not colliding with any monument or prior adjoiner label
+                # Ensure it is not inside subject tract and not colliding with any boundary edge, monument, or prior adjoiner label
                 ft_chk = (x0 + (tp_a[0] - ox) * scale, y0 + (tp_a[1] - oy) * scale)
                 too_close_mon = any(math.hypot(tp_a[0] - mp[0], tp_a[1] - mp[1]) < 0.85 for mp in mon_pts)
                 too_close_adj = any(math.hypot(tp_a[0] - ap[0], tp_a[1] - ap[1]) < 1.15 for ap in placed_adj_pts)
-                if not _point_in_poly(ft_chk, ring) and not too_close_mon and not too_close_adj:
-                    lbl = (adj.get("owner") or adj.get("prop_id") or "ADJOINING TRACT")[:26]
+                too_close_bnd = (ox - 0.65 <= tp_a[0] <= ox + draw_w + 0.65
+                                 and oy - 0.55 <= tp_a[1] <= oy + draw_h + 0.55)
+                if not _point_in_poly(ft_chk, ring) and not too_close_bnd and not too_close_mon and not too_close_adj:
+                    lbl = (adj.get("owner") or adj.get("prop_id") or "ADJOINING TRACT")[:24]
                     addr_s = (adj.get("address") or adj.get("prop_id") or "")[:18]
                     abk = adj.get("rod_book")
                     apg = adj.get("rod_page")
+                    raw_bp = (ctx.rod_book_page or "").strip("()")
+                    if "{" in raw_bp or len(raw_bp) > 22:
+                        raw_bp = ""
                     bk_s = (f"PLAT BK. {abk}, PG. {apg}" if (abk and apg)
-                            else (f"PLAT {ctx.rod_book_page.strip('()').upper()}" if ctx.rod_book_page else ""))
+                            else (f"PLAT {raw_bp.upper()}" if raw_bp else ""))
                     sub_lbl = f"{addr_s}  |  {bk_s}".strip(" |") if (addr_s or bk_s) else ""
-                    ops.append(op_text(L_ADJOINER, (tp_a[0], tp_a[1] + 0.11),
-                                       lbl, size=5.8, color="#4a463f", bold=True))
+                    ops.append(op_text(L_ADJOINER, (tp_a[0], tp_a[1] + 0.10),
+                                       lbl, size=5.2, color="#4a463f", bold=True))
                     if sub_lbl:
-                        ops.append(op_text(L_ADJOINER, (tp_a[0], tp_a[1] - 0.10),
-                                           f"({sub_lbl})", size=5.1, color="#5a564e", bold=True))
+                        ops.append(op_text(L_ADJOINER, (tp_a[0], tp_a[1] - 0.08),
+                                           f"({sub_lbl})", size=4.6, color="#5a564e", bold=True))
                     placed_adj_pts.append(tp_a)
                     labeled_adj += 1
 
@@ -458,10 +465,12 @@ def build_sheet(ctx: PlatContext) -> list[dict]:
                             rot_s = math.degrees(math.atan2(dy_s, dx_s))
                             if rot_s > 90 or rot_s < -90:
                                 rot_s += 180
+                            # Offset street label away from tract centroid so it never overwrites south course
+                            out_sign = -1.0 if ((mx_s - tc_map[0]) * nx_s + (my_s - tc_map[1]) * ny_s) < 0 else 1.0
                             ops.append(op_text(
-                                L_STREET, (mx_s + nx_s * 0.18, my_s + ny_s * 0.18),
+                                L_STREET, (mx_s + out_sign * nx_s * 0.28, my_s + out_sign * ny_s * 0.28),
                                 f"C/L  {sname}   ({row_w}' PUBLIC RIGHT-OF-WAY)",
-                                size=7.2, rot=rot_s, color="#1f1c18", bold=True
+                                size=6.2, rot=rot_s, color="#1f1c18", bold=True
                             ))
                             labeled_streets.add(sname)
 
@@ -503,29 +512,32 @@ def build_sheet(ctx: PlatContext) -> list[dict]:
             ops.append(op_line(L_LOTLINE, [T(p) for p in r], lw=0.75, ls=(0, (5, 3))))
 
         # ── interior hand-lettered Tract Stamp ───────────────────
-        # Place in the clear upper-west interior of the tract away from buildings
         tc_in = T((t_cx, t_cy))
-        stamp_xy = (tc_in[0] - draw_w * 0.14, tc_in[1] + draw_h * 0.22)
+        stamp_xy = (tc_in[0] - draw_w * 0.10, tc_in[1] + draw_h * 0.16)
         if not _point_in_poly((x0 + (stamp_xy[0] - ox) * scale, y0 + (stamp_xy[1] - oy) * scale), ring):
             stamp_xy = tc_in
-        ops.append(op_text(L_BOUNDARY, (stamp_xy[0], stamp_xy[1] + 0.36),
-                           "SUBJECT TRACT", size=8.2, color="#141210", bold=True))
-        ops.append(op_text(L_BOUNDARY, (stamp_xy[0], stamp_xy[1] + 0.12),
+        ops.append(op_text(L_BOUNDARY, (stamp_xy[0], stamp_xy[1] + 0.30),
+                           "SUBJECT TRACT", size=7.2, color="#141210", bold=True))
+        ops.append(op_text(L_BOUNDARY, (stamp_xy[0], stamp_xy[1] + 0.10),
                            f"{ctx.acreage_text.upper()}  ({ctx.acreage_sqft:,.0f} SQ. FT.)",
-                           size=7.0, color="#141210", bold=True))
-        if ctx.recorded_plat_name or ctx.rod_book_page:
-            plat_stamp = f"{ctx.recorded_plat_name[:24]} — {ctx.rod_book_page.strip('()').upper()}".strip(" —")
-            ops.append(op_text(L_BOUNDARY, (stamp_xy[0], stamp_xy[1] - 0.12),
-                               plat_stamp, size=6.4, color="#141210", bold=True))
+                           size=6.2, color="#141210", bold=True))
+        clean_bp = (ctx.rod_book_page or "").strip("()")
+        if "{" in clean_bp or len(clean_bp) > 22:
+            clean_bp = ""
+        if ctx.recorded_plat_name or clean_bp:
+            plat_stamp = f"{ctx.recorded_plat_name[:22]} — {clean_bp.upper()}".strip(" —")
+            ops.append(op_text(L_BOUNDARY, (stamp_xy[0], stamp_xy[1] - 0.10),
+                               plat_stamp, size=5.6, color="#141210", bold=True))
         if ctx.owner_name:
-            ops.append(op_text(L_BOUNDARY, (stamp_xy[0], stamp_xy[1] - 0.34),
-                               f"OWNER: {ctx.owner_name[:28]}  (PARCEL: {ctx.parcel_id})",
-                               size=5.8, color="#2b2823", bold=True))
+            ops.append(op_text(L_BOUNDARY, (stamp_xy[0], stamp_xy[1] - 0.28),
+                               f"OWNER: {ctx.owner_name[:22]}",
+                               size=5.2, color="#2b2823", bold=True))
 
         # ── bearings + distances on each course (item 14) ────────
         # Compute outward normal relative to parcel centroid so bearing & distance
         # are ALWAYS stacked perpendicular to the course and never collide on vertical lines.
-        for c in ctx.courses:
+        short_rank = 0
+        for ci, c in enumerate(ctx.courses):
             p1, p2 = T((c.x1, c.y1)), T((c.x2, c.y2))
             mx, my = (p1[0] + p2[0]) / 2.0, (p1[1] + p2[1]) / 2.0
             vx, vy = p2[0] - p1[0], p2[1] - p1[1]
@@ -537,35 +549,58 @@ def build_sheet(ctx: PlatContext) -> list[dict]:
             rot = math.degrees(math.atan2(vy, vx))
             if rot > 90 or rot < -90:
                 rot += 180
+            if ln < 0.85:
+                # Short course (jog, chamfer, curve chord): hang on an ordered
+                # vertical draftsman leader shelf ABOVE the corner so leaders never cross.
+                idx = int(getattr(c, "index", ci))
+                side_x = -1.0 if mx < tc_in[0] else 1.0
+                tier = short_rank
+                short_rank += 1
+                # Place shelf cleanly in the upper exterior margin above the curve
+                shelf_y = min(MAP_Y + MAP_H - 0.45, max(oy + draw_h + 0.35, my + 0.45) + tier * 0.22)
+                tip_x = max(MAP_X + 2.25, min(MAP_X + MAP_W - 2.25, mx + side_x * 0.45))
+                elbow_x = (mx + tip_x) / 2.0
+                ops.append(op_line(L_BEARING, [[mx, my], [elbow_x, shelf_y], [tip_x, shelf_y]],
+                                   lw=0.50, color="#141210"))
+                ops.append(op_circle(L_BEARING, (mx, my), 0.025, lw=0.80, color="#141210"))
+                label = f"C{idx + 1}: {c.bearing}  {c.distance:,.2f}'"
+                ha = "left" if side_x >= 0 else "right"
+                ops.append(op_text(L_BEARING, (tip_x + (0.06 if side_x >= 0 else -0.06), shelf_y),
+                                   label, size=4.8, ha=ha, color="#141210", bold=True))
+                continue
             # Keep text right-side-up: unit perpendicular pointing "up" relative to text baseline
             rad_r = math.radians(rot)
             up_x, up_y = -math.sin(rad_r), math.cos(rad_r)
-            base_off = 0.44
+            base_off = 0.28
             bx, by = mx + nx * base_off, my + ny * base_off
-            sep = 0.14
+            sep = 0.11
             ops.append(op_text(L_BEARING, (bx + up_x * sep, by + up_y * sep),
-                               c.bearing, size=7.6, rot=rot, color="#141210", bold=True))
+                               c.bearing, size=6.8, rot=rot, color="#141210", bold=True))
             ops.append(op_text(L_BEARING, (bx - up_x * sep, by - up_y * sep),
-                               g.fmt_distance(c.distance), size=7.4, rot=rot, color="#141210",
+                               g.fmt_distance(c.distance), size=6.6, rot=rot, color="#141210",
                                bold=True))
 
         # ── point of beginning (item 8: shown on the drawing) ────
         px, py = T(ctx.pob)
         nearest = min(tpts, key=lambda p: math.hypot(p[0] - px, p[1] - py))
-        ops.append(op_circle(L_POB, nearest, 0.17, lw=1.35, color="#141210"))
-        ops.append(op_text(L_POB, (nearest[0] - 0.30, nearest[1] - 0.34), "P.O.B.",
-                           size=8.2, ha="right", color="#141210", bold=True))
+        ops.append(op_circle(L_POB, nearest, 0.14, lw=1.35, color="#141210"))
+        ops.append(op_text(L_POB, (nearest[0] - 0.22, nearest[1] + 0.24), "P.O.B.",
+                           size=7.2, ha="right", color="#141210", bold=True))
 
         # ── monuments at EVERY exterior corner (item 17) ─────────
         corners_only = tpts[:-1] if len(tpts) > 1 else tpts
+        last_mon_lbl = None
         for i, p in enumerate(corners_only):
-            ops.append(op_circle(L_MONUMENT, p, 0.095, lw=1.1, color="#141210"))
-            ops.append(op_circle(L_MONUMENT, p, 0.035, lw=1.0, color="#141210"))
-            dx_m = 0.22 if p[0] >= tc_in[0] else -0.22
-            dy_m = 0.22 if p[1] >= tc_in[1] else -0.22
+            ops.append(op_circle(L_MONUMENT, p, 0.075, lw=1.0, color="#141210"))
+            ops.append(op_circle(L_MONUMENT, p, 0.028, lw=0.9, color="#141210"))
+            if last_mon_lbl is not None and math.hypot(p[0] - last_mon_lbl[0], p[1] - last_mon_lbl[1]) < 0.24 and i not in (0, len(corners_only) - 1):
+                continue
+            dx_m = 0.18 if p[0] >= tc_in[0] else -0.18
+            dy_m = 0.16 if p[1] >= tc_in[1] else -0.16
             ops.append(op_text(L_MONUMENT, (p[0] + dx_m, p[1] + dy_m), f"M{i+1}",
-                               size=6.8, ha="left" if dx_m > 0 else "right",
+                               size=6.0, ha="left" if dx_m > 0 else "right",
                                color="#141210", bold=True))
+            last_mon_lbl = p
 
         # ── section corners plotted (layer 237) ──────────────────
         for sc in ctx.section_corners:
@@ -587,7 +622,7 @@ def build_sheet(ctx: PlatContext) -> list[dict]:
                                ha="left", color="#b00000"))
 
         # coordinate grid ticks around the map window
-        ops.extend(_coord_frame(MAP_X, MAP_Y, MAP_W, MAP_H, x0, y0, x1, y1, scale))
+        ops.extend(_coord_frame(MAP_X, MAP_Y, MAP_W, MAP_H, x0, y0, x1, y1, scale, prof["crs_short"]))
     else:
         ops.append(op_text("SHEET-REGIONS", (MAP_X + MAP_W / 2, MAP_Y + MAP_H / 2),
                            "NO BOUNDARY GEOMETRY RETURNED", size=14, bold=True))
@@ -605,33 +640,34 @@ def build_sheet(ctx: PlatContext) -> list[dict]:
     ops.extend(_graphic_scale(LEFT_X + LEFT_W / 2 - 1.35, 27.6, scale, width_in=2.7))
     ops.append(op_text(L_SCALEBAR, (LEFT_X + LEFT_W / 2, 26.95), "GRAPHIC SCALE (FEET)",
                        size=5.6))
-    ops.extend(_basis_note(ctx, LEFT_X, 24.2, LEFT_W, 2.2))
-    ops.extend(_seal_placeholder(LEFT_X + LEFT_W / 2, 21.0))
+    ops.extend(_north_arrow_declination(LEFT_X + LEFT_W / 2, 28.65, prof))
+    ops.extend(_basis_note(ctx, LEFT_X, 24.0, LEFT_W, 2.55))
+    ops.extend(_seal_placeholder(LEFT_X + LEFT_W / 2, 21.0, prof))
     ops.append(op_text(L_SEAL, (LEFT_X + LEFT_W / 2, 18.9), "SURVEYOR'S SEAL", size=5.4,
                        bold=True))
-    ops.append(op_text(L_SEAL, (LEFT_X + LEFT_W / 2, 18.7), "K.A.R. 66-6-1", size=4.8))
-    ops.append(op_text(L_SEAL, (LEFT_X + LEFT_W / 2, 18.5), "outer 1-5/8\", inner 1-1/16\"",
+    ops.append(op_text(L_SEAL, (LEFT_X + LEFT_W / 2, 18.7), prof["seal_cite"], size=4.8))
+    ops.append(op_text(L_SEAL, (LEFT_X + LEFT_W / 2, 18.5), f'{prof["seal_state_line"]} \u2014 outer 1-5/8", inner 1-1/16"',
                        size=4.4))
     ops.append(op_text(L_SEAL, (LEFT_X + LEFT_W / 2, 18.25), "(draft \u2014 not sealed)", size=4.4))
     ops.append(op_text(L_NOTES, (LEFT_X, 17.6), "TRACT DATA", size=6.4, ha="left", bold=True))
     _ty = 17.25
     tract_rows = [
-        ("Parcel ID", f"{ctx.parcel_id} ({ctx.quick_ref_id})" if ctx.parcel_id else "n/a"),
-        ("Record Owner", ctx.owner_name or "n/a"),
-        ("Zoning", ctx.zoning_label or "n/a"),
-        ("Rec. Plat", ctx.recorded_plat_name or "n/a"),
-        ("Book / Page", ctx.rod_book_page.strip("()") if ctx.rod_book_page else "n/a"),
+        ("Parcel ID", (ctx.parcel_id or "n/a")[:24]),
+        ("Record Owner", (ctx.owner_name or "n/a")[:24]),
+        ("Zoning", (ctx.zoning_label or "n/a")[:24]),
+        ("Rec. Plat", (ctx.recorded_plat_name or "n/a")[:24]),
+        ("Book / Page", ("Recorded Plat" if "{" in (ctx.rod_book_page or "") else (ctx.rod_book_page.strip("()") if ctx.rod_book_page else "n/a"))[:24]),
         ("Acreage", ctx.acreage_text),
         ("Courses", str(len(ctx.courses))),
         ("Perimeter", f"{ctx.closure.perimeter:,.1f} ft" if ctx.closure else "n/a"),
         ("Precision", ctx.closure.precision_text if ctx.closure else "n/a"),
-        ("P.O.B.", f"N {ctx.pob[1]:,.1f} / E {ctx.pob[0]:,.1f}"),
-        ("Quadrant", ctx.quarter_call or "n/a"),
-        ("Map series", ctx.str_call or "n/a"),
+        ("P.O.B.", f"N {ctx.pob[1]:,.0f} / E {ctx.pob[0]:,.0f}"),
+        ("Quadrant", (ctx.quarter_call or "n/a")[:24]),
+        ("Map series", (ctx.str_call or "n/a")[:24]),
     ]
     for k, v in tract_rows:
         ops.append(op_text(L_NOTES, (LEFT_X, _ty), k, size=4.6, ha="left"))
-        ops.append(op_text(L_NOTES, (LEFT_X + 1.05, _ty), str(v)[:28], size=4.6, ha="left",
+        ops.append(op_text(L_NOTES, (LEFT_X + 0.95, _ty), str(v)[:24], size=4.6, ha="left",
                            bold=True))
         _ty -= 0.20
     ops.append(op_text(L_NOTES, (LEFT_X, _ty - 0.10), "Boundary source:", size=4.6, ha="left"))
@@ -649,6 +685,17 @@ def build_sheet(ctx: PlatContext) -> list[dict]:
     ops.extend(_closure_panel(ctx, 11.1, BOT_Y + 0.2, 8.6, 5.6))
     ops.extend(_legend_panel(ctx, 19.9, BOT_Y + 0.2, 8.2, 5.6))
     ops.extend(_notes_panel(ctx, 1.3, 7.2, 26.8, 3.5))
+    # draftsman corner ticks on every panel frame (hand-drafted look, Fix 3)
+    for px, py, pw, ph, pl in (
+        (1.3, BOT_Y + 0.2, 9.6, 5.6, L_TITLE),
+        (11.1, BOT_Y + 0.2, 8.6, 5.6, L_CERT),
+        (19.9, BOT_Y + 0.2, 8.2, 5.6, L_LEGEND),
+        (1.3, 7.2, 26.8, 3.5, L_NOTES),
+        (RGT_X, 27.5, RGT_W, 7.2, L_VICINITY),
+        (RGT_X, 20.4, RGT_W, 6.9, L_CERT),
+        (RGT_X, 11.1, RGT_W, 9.0, L_SIGN),
+    ):
+        ops.extend(_draftsman_ticks(px, py, pw, ph, layer=pl, arm=0.13, lw=0.45))
 
     return ops
 
@@ -682,13 +729,18 @@ def _basis_note(ctx, x, y, w, h):
     return ops
 
 
-def _seal_placeholder(cx, cy):
-    """K.A.R. 66-6-1 seal geometry: outer 1-5/8 in, inner 1-1/16 in."""
+def _seal_placeholder(cx, cy, prof=None):
+    """State surveyor-seal geometry: outer 1-5/8 in, inner 1-1/16 in.
+
+    Kansas: K.A.R. 66-6-1.  Missouri: 20 CSR 2030-13.020. Both use the same
+    two-circle configuration, so only the state line and citation change.
+    """
+    prof = prof or dict(_KS_PROFILE)
     return [
         op_circle(L_SEAL, (cx, cy), 1.625 / 2.0, lw=1.0),
         op_circle(L_SEAL, (cx, cy), 1.0625 / 2.0, lw=0.8),
         op_text(L_SEAL, (cx, cy + 0.62), "LICENSED", size=4.6),
-        op_text(L_SEAL, (cx, cy - 0.62), "KANSAS", size=4.6),
+        op_text(L_SEAL, (cx, cy - 0.62), prof["seal_state_line"], size=4.2),
         op_text(L_SEAL, (cx, cy + 0.16), "(name)", size=4.4),
         op_text(L_SEAL, (cx, cy), "NO. ______", size=4.6),
         op_text(L_SEAL, (cx, cy - 0.22), "(profession)", size=4.4),
@@ -795,16 +847,20 @@ def _vicinity(ctx: PlatContext, x, y, w, h):
                                ls=(0, (4, 2)), color="#404040"))
             ops.append(op_text(L_VICINITY, V(g.centroid(quarter_ring)),
                                ctx.quarter_call or "1/4", size=6.0, color="#404040"))
-        # tract marker
+        # tract marker (clamped inside vicinity box)
         if ctx.outer_ring:
             c = g.centroid(ctx.outer_ring)
-            cp = V(c)
+            raw_cp = V(c)
+            cp = (
+                max(ix + 0.35, min(ix + iw - 0.35, raw_cp[0])),
+                max(iy + 0.50, min(iy + ih - 0.35, raw_cp[1])),
+            )
             ops.append(op_circle(L_VICINITY, cp, 0.10, lw=1.0, color="#b00000"))
-            ops.append(op_line(L_VICINITY, [[cp[0] - 0.3, cp[1]], [cp[0] + 0.3, cp[1]]],
+            ops.append(op_line(L_VICINITY, [[cp[0] - 0.25, cp[1]], [cp[0] + 0.25, cp[1]]],
                                lw=0.8, color="#b00000"))
-            ops.append(op_line(L_VICINITY, [[cp[0], cp[1] - 0.3], [cp[0], cp[1] + 0.3]],
+            ops.append(op_line(L_VICINITY, [[cp[0], cp[1] - 0.25], [cp[0], cp[1] + 0.25]],
                                lw=0.8, color="#b00000"))
-            ops.append(op_text(L_VICINITY, (cp[0], cp[1] - 0.45), "TRACT", size=5.6,
+            ops.append(op_text(L_VICINITY, (cp[0], cp[1] - 0.38), "TRACT", size=5.6,
                                color="#b00000"))
     else:
         ops.append(op_text(L_VICINITY, (x + w / 2, y + h / 2),
@@ -821,7 +877,7 @@ def _vicinity(ctx: PlatContext, x, y, w, h):
     return ops
 
 
-def _coord_frame(map_x, map_y, map_w, map_h, x0, y0, x1, y1, scale):
+def _coord_frame(map_x, map_y, map_w, map_h, x0, y0, x1, y1, scale, crs_label=None):
     """State-plane coordinate ticks around the map window."""
     ops = []
     step = 500.0 * max(1.0, round(scale / 100.0))
@@ -841,15 +897,155 @@ def _coord_frame(map_x, map_y, map_w, map_h, x0, y0, x1, y1, scale):
                                ha="right", rot=90))
         ny += step
     ops.append(op_text(L_GRID, (map_x, map_y + map_h + 0.28),
-                       f"COORDINATE GRID TICKS \u2014 {CRS_SHORT}", size=5.4, ha="left"))
+                       f"COORDINATE GRID TICKS \u2014 {crs_label or CRS_SHORT}", size=5.4, ha="left"))
     return ops
 
 
 CRS_SHORT = ("Kansas State Plane, North Zone (FIPS 1501), NAD83, "
              "U.S. Survey Feet \u2014 WKID/EPSG 3419")
 
+MO_CRS_SHORT = ("NAD83 Missouri State Plane West Zone (WKID 102698), "
+                "US Survey Feet")
+
+_KS_PROFILE = {
+    "state_name": "Kansas",
+    "is_mo": False,
+    "crs_short": CRS_SHORT,
+    "seal_state_line": "STATE OF KANSAS",
+    "seal_cite": "(Seal per K.A.R. 66-6-1)",
+    "standards_cite": ("K.A.R. 66-12-1 (Kansas Minimum Standards for Boundary "
+                       "Surveys) and K.S.A. 58-2004/58-2005"),
+    "closure_cite": "KSLS \u00a7VIII / K.S.A. 58-2005 (P/10,000 + 0.10 ft)",
+    "tol_label": "KSLS \u00a7VIII tol. (P/10,000 + 0.10')",
+    "tol_ok_label": "KSLS precision met",
+    "prevails_cite": "2024 KS SB 424, Ch. 12",
+    "monument_spec_cite": "KSLS \u00a7VI.1",
+    "quadrant_cite": "KSLS Minimum Standards \u00a7V.3, adopted by K.A.R. 66-12-1",
+    "flood_authority": "Johnson County Zoning & Subdivision Regulations, Article 30 \u00a75",
+    "wastewater_authority": "Johnson County Health and Environment Department (Article 30 \u00a75.C.1.)",
+    "subdivision_authority": "Article 30",
+    "taxes_authority": "JoCo checklist item 20",
+    "coordinate_datasheet_cite": "checklist item 19 and K.S.A. 58-2004/58-2005",
+}
+
+_MO_PROFILE = {
+    "state_name": "Missouri",
+    "is_mo": True,
+    "crs_short": MO_CRS_SHORT,
+    "seal_state_line": "STATE OF MISSOURI",
+    "seal_cite": "(Seal per 20 CSR 2030-13.020)",
+    "standards_cite": ("20 CSR 2030-16.010 (Missouri Minimum Standards for Property "
+                       "Boundary Surveys) and RSMo Chapter 60"),
+    "closure_cite": "20 CSR 2030-16.040 Urban Property (1:10,000)",
+    "tol_label": "Mo. tol. (P/10,000 + 0.10')",
+    "tol_ok_label": "Missouri precision met",
+    "prevails_cite": "Missouri boundary law & RSMo Ch. 60",
+    "monument_spec_cite": "20 CSR 2030-16.010",
+    "quadrant_cite": "Missouri Minimum Standards 20 CSR 2030-16.010",
+    "flood_authority": "RSMo Ch. 60 / local flood-plain order",
+    "wastewater_authority": "Missouri Department of Natural Resources (10 CSR 20)",
+    "subdivision_authority": "RSMo Chapter 60 / local subdivision regulations",
+    "taxes_authority": "RSMo Ch. 60 / county collector",
+    "coordinate_datasheet_cite": "RSMo Ch. 60 and 20 CSR 2030-16.010",
+}
+
+
+def _state_profile(ctx: PlatContext) -> dict:
+    """Pick the Kansas or Missouri statutory/drawing profile for this context.
+
+    Missouri is detected from the jurisdiction, CRS label or basis-of-bearing
+    text so no Missouri sheet ever inherits Kansas citations or the Kansas North
+    (WKID/EPSG 3419) coordinate-system label.
+    """
+    blob = " ".join(str(v or "") for v in (
+        getattr(ctx, "jurisdiction", ""),
+        getattr(ctx, "jurisdiction_type", ""),
+        getattr(ctx, "crs", ""),
+        getattr(ctx, "basis_of_bearing", ""),
+        getattr(ctx, "address", ""),
+    ))
+    if ("Missouri" in blob) or (", MO" in blob) or ("102698" in blob):
+        return dict(_MO_PROFILE)
+    return dict(_KS_PROFILE)
+
+
+def _build_notes(ctx: PlatContext, prof: dict) -> list[str]:
+    """Concise statutory note block (wrapped to the Notes panel, never overflowing)."""
+    basis = ctx.basis_of_bearing or "basis of bearing must be stated before filing"
+    crs = prof["crs_short"] if not (ctx.crs and "3419" not in ctx.crs and "102698" not in ctx.crs) \
+        else ctx.crs
+    notes = [
+        "1.  BASIS OF BEARING: {basis}",
+        "2.  All bearings shown are TRUE QUADRANT BEARINGS referred to Note 1; deflection angles are prohibited ({quadrant}).",
+        "3.  COORDINATE REFERENCE: {crs}. One U.S. Survey Foot = 0.3048 m exactly; where a PLSS description and a coordinate",
+        "     description conflict the PLSS description prevails ({prevails}).",
+        "4.  FLOOD PLAIN: the flood plains shown hereon are based on the best information available at preparation ({flood}).",
+        "5.  WASTEWATER: no building permit issues until wastewater treatment provisions are approved ({wastewater}).",
+        "6.  MONUMENTS: monumentation is shown at every corner of the exterior boundary; found and set monuments are described",
+        "     in the monument legend ({monument}).",
+        "7.  EASEMENTS: utility and drainage easements are a minimum of ten (10) feet wide and centered on lot lines unless shown.",
+        "8.  STREETS: where streets are shown, right-of-way widths are dimensioned on each street and street names coincide",
+        "     with previously named or numbered streets.",
+        "9.  ADJOINING PLATS: adjoining subdivisions are shown by light dashed lines with their names, or are marked 'UNPLATTED'.",
+        "10. COORDINATE DATA SHEET: a coordinate data sheet accompanies this plat as a separate digital file ({cds}).",
+        "11. MINERAL RESERVATIONS: a written statement as to oil, gas and other mineral resources must accompany this plat",
+        "     before recording.",
+        "12. TAXES: all real estate taxes due and owing must be paid in full at recordation, with the clerk's certification hereon.",
+        "13. SURVEY STANDARDS: this plat is drawn to {standards}",
+        "14. BOUNDARY SOURCE: {boundary_source}",
+    ]
+    out: list[str] = []
+    for raw in notes + list(ctx.notes_extra or []):
+        out.append(raw.replace("{basis}", basis).replace("{crs}", crs)
+                   .replace("{boundary_source}", ctx.boundary_source or "not recorded")
+                   .replace("{standards}", prof["standards_cite"])
+                   .replace("{quadrant}", prof["quadrant_cite"])
+                   .replace("{prevails}", prof["prevails_cite"])
+                   .replace("{flood}", prof["flood_authority"])
+                   .replace("{wastewater}", prof["wastewater_authority"])
+                   .replace("{monument}", prof["monument_spec_cite"])
+                   .replace("{cds}", prof["coordinate_datasheet_cite"]))
+    return out
+
+
+
+def _lettering_guides(x0, x1, y_baseline, size_pt=8.0, layer=L_TITLE):
+    """Faint non-photo-blue Ames/Leroy lettering-guide lines above and below a title.
+
+    Drawn as a low-alpha sepia (#d7ceb8 at alpha .55) so the sheet reads as
+    hand-lettered with a lettering instrument rather than machine typeset.
+    """
+    cap = (float(size_pt) / 72.0) * 0.72
+    desc = (float(size_pt) / 72.0) * 0.22
+    return [
+        op_line(layer, [[x0, y_baseline + cap], [x1, y_baseline + cap]], lw=0.35,
+                color="#d7ceb88c"),
+        op_line(layer, [[x0, y_baseline - desc], [x1, y_baseline - desc]], lw=0.35,
+                color="#d7ceb88c"),
+    ]
+
+
+def _draftsman_ticks(x, y, w, h, layer=L_BORDER, arm=0.14, lw=0.5):
+    """Classic 45-degree draftsman corner ticks / pin marks on panel corners."""
+    ops: list[dict] = []
+    corners = ((x, y, 1, 1), (x + w, y, -1, 1), (x + w, y + h, -1, -1), (x, y + h, 1, -1))
+    for cx, cy, sx, sy in corners:
+        ops.append(op_line(layer, [[cx - sx * arm, cy - sy * arm],
+                                   [cx + sx * arm, cy + sy * arm]], lw=lw, color="#4a463f"))
+    return ops
+
+
+def _north_arrow_declination(cx, cy, prof):
+    """Grid-declination side-note under a north arrow (state plane grid north)."""
+    return [
+        op_text(L_NORTH, (cx, cy), "GRID NORTH \u2014 STATE PLANE", size=5.2, bold=True),
+        op_text(L_NORTH, (cx, cy - 0.20),
+                f"{prof['state_name'].upper()} GRID BEARINGS", size=4.6),
+    ]
+
 
 def _title_block(ctx, x, y, w, h):
+    prof = _state_profile(ctx)
     ops = [op_rect(L_TITLE, x, y, w, h, lw=1.2)]
     ops.append(op_line(L_TITLE, [[x, y + h - 1.55], [x + w, y + h - 1.55]], lw=0.7))
     ops.append(op_line(L_TITLE, [[x, y + h - 2.55], [x + w, y + h - 2.55]], lw=0.7))
@@ -857,36 +1053,48 @@ def _title_block(ctx, x, y, w, h):
 
     ops.append(op_text(L_TITLE, (x + w / 2, y + h - 0.42), "FINAL PLAT", size=13, bold=True))
     ops.append(op_text(L_TITLE, (x + w / 2, y + h - 0.95), "FINAL SUBDIVISION PLAT", size=7.5))
-    ops.append(op_text(L_TITLE, (x + w / 2, y + h - 1.98), ctx.plat_name, size=11.5, bold=True))
-    ops.append(op_text(L_TITLE, (x + w / 2, y + h - 2.32), "(Plat name must be unique \u2014 item 5)",
-                       size=5.2))
+    ops.extend(_lettering_guides(x + 0.30, x + w - 0.30, y + h - 0.99, size_pt=13))
+
+    # Plat name: at most two lines, sized and pitched so the 1.35x mobile
+    # enlargement can never collide with the metadata rows below the rule.
+    name_lines = _wrap(ctx.plat_name, 34)[:2] or [ctx.plat_name]
+    ny = y + h - 1.78
+    for ln in name_lines:
+        ops.append(op_text(L_TITLE, (x + w / 2, ny), ln, size=8.2, bold=True))
+        ny -= 0.26
+    ops.append(op_text(L_TITLE, (x + w / 2, y + h - 2.36),
+                       "(Plat name must be unique \u2014 item 5)", size=4.8))
+
     rows = [
         ("LOCATION:", ctx.address),
         ("JURISDICTION:", ctx.jurisdiction),
         ("PLSS:", f"{ctx.legal_call}  [{ctx.str_call}]"),
         ("TRACT ACREAGE:", ctx.acreage_text),
-        ("COORDINATE SYSTEM:", CRS_SHORT),
+        ("COORDINATE SYSTEM:", prof["crs_short"]),
+        ("SURVEY STANDARDS:", prof["standards_cite"]),
         ("PREPARED BY:", ctx.prepared_by),
         ("SURVEYOR LIC. NO.:", ctx.license_no),
         ("DATE:", ctx.date),
     ]
-    yy = y + h - 2.95
+    yy = y + h - 2.90
     for label, val in rows:
         ops.append(op_text(L_TITLE, (x + 0.14, yy), label, size=5.6, ha="left", bold=True))
-        ops.append(op_text(L_TITLE, (x + 1.75, yy), str(val)[:88], size=5.6, ha="left"))
-        yy -= 0.30
+        ops.append(op_text(L_TITLE, (x + 1.75, yy), str(val)[:120], size=5.6, ha="left"))
+        yy -= 0.25
     ops.append(op_text(L_TITLE, (x + 0.14, y + 0.16),
-                       f"Sheet 1 of 1   \u2022   30\" x 36\" (JoCo item 1)   \u2022   "
-                       f"Tract = one enclosed tract, one continuous line (item 9)",
+                       f"Sheet 1 of 1   \u2022   30\" x 36\" (item 1)   \u2022   "
+                       f"State plane: {prof['state_name']} (item 9)",
                        size=5.0, ha="left"))
     return ops
 
 
 def _closure_panel(ctx, x, y, w, h):
+    prof = _state_profile(ctx)
     ops = [op_rect(L_CERT, x, y, w, h, lw=1.0)]
     ops.append(op_text(L_CERT, (x + w / 2, y + h - 0.26),
-                       "BOUNDARY CLOSURE  (checklist item 19 / K.S.A. 58-2004\u201358-2005)",
-                       size=7.0, bold=True))
+                       f"BOUNDARY CLOSURE  (item 19 / {prof['closure_cite']})",
+                       size=6.6, bold=True))
+    ops.extend(_lettering_guides(x + 0.30, x + 0.30 + 3.2, y + h - 0.28, size_pt=6.6, layer=L_CERT))
     ops.append(op_line(L_CERT, [[x, y + h - 0.46], [x + w, y + h - 0.46]], lw=0.5))
     c = ctx.closure
     lines = []
@@ -899,8 +1107,8 @@ def _closure_panel(ctx, x, y, w, h):
             ("Linear error of closure", f"{c.lec:,.4f} ft"),
             ("Precision", c.precision_text),
             ("Closes within tolerance", "YES" if c.closes else "NO"),
-            ("KSLS \u00a7VIII tol. (P/10,000 + 0.10')", f"{c.tolerance_ft:,.4f} ft"),
-            ("KSLS precision met", "YES" if c.ksls_ok else "NO"),
+            (prof["tol_label"], f"{c.tolerance_ft:,.4f} ft"),
+            (prof["tol_ok_label"], "YES" if c.ksls_ok else "NO"),
         ]
     else:
         lines = [("Closure", "NOT COMPUTED")]
@@ -911,7 +1119,7 @@ def _closure_panel(ctx, x, y, w, h):
         yy -= 0.285
     ops.append(op_line(L_CERT, [[x, yy + 0.12], [x + w, yy + 0.12]], lw=0.4))
     ops.append(op_text(L_CERT, (x + 0.14, yy - 0.08),
-                       "Acreage (shoelace, WKID 3419)", size=5.6, ha="left"))
+                       f"Acreage (shoelace, {prof['state_name']} state plane)", size=5.6, ha="left"))
     ops.append(op_text(L_CERT, (x + w - 0.14, yy - 0.08), ctx.acreage_text, size=5.6,
                        ha="right", bold=True))
     ops.append(op_text(L_CERT, (x + 0.14, yy - 0.34),
@@ -929,9 +1137,11 @@ def _closure_panel(ctx, x, y, w, h):
 
 
 def _legend_panel(ctx, x, y, w, h):
+    prof = _state_profile(ctx)
     ops = [op_rect(L_LEGEND, x, y, w, h, lw=1.0)]
     ops.append(op_text(L_LEGEND, (x + w / 2, y + h - 0.24),
                        "LEGEND / MONUMENT LEGEND", size=7.0, bold=True))
+    ops.extend(_lettering_guides(x + 0.30, x + 0.30 + 2.6, y + h - 0.26, size_pt=7.0, layer=L_LEGEND))
     ops.append(op_line(L_LEGEND, [[x, y + h - 0.44], [x + w, y + h - 0.44]], lw=0.5))
     yy = y + h - 0.70
     # line types
@@ -973,11 +1183,11 @@ def _legend_panel(ctx, x, y, w, h):
     ops.append(op_circle(L_LEGEND, (x + 0.44, yy), 0.16, lw=1.2))
     yy -= 0.36
     ops.append(op_text(L_LEGEND, (x + 0.16, yy),
-                       "MONUMENT SPEC (KSLS \u00a7VI.1): metallic bar or pipe detectable by",
+                       f"MONUMENT SPEC ({prof['monument_spec_cite']}): metallic bar or pipe",
                        size=4.8, ha="left"))
     yy -= 0.22
     ops.append(op_text(L_LEGEND, (x + 0.16, yy),
-                       "magnetic locator; \u2265 1/2\" dia., \u2265 24\" long; cap stamped with the",
+                       "detectable by magnetic locator; \u2265 1/2\" dia., \u2265 24\" long; cap stamped",
                        size=4.8, ha="left"))
     yy -= 0.22
     ops.append(op_text(L_LEGEND, (x + 0.16, yy),
@@ -987,18 +1197,25 @@ def _legend_panel(ctx, x, y, w, h):
 
 
 def _notes_panel(ctx, x, y, w, h):
+    """Statutory note block, hard-clipped to its own panel (no bleed into the title block)."""
+    prof = _state_profile(ctx)
     ops = [op_rect(L_NOTES, x, y, w, h, lw=0.9)]
     ops.append(op_text(L_NOTES, (x + 0.14, y + h - 0.22), "NOTES", size=7.0, ha="left",
                        bold=True))
-    basis = ctx.basis_of_bearing or "see Note 2 (basis of bearing not yet established)"
-    bsrc = ctx.boundary_source or "not recorded"
+    ops.extend(_lettering_guides(x + 0.60, x + 0.60 + 1.05, y + h - 0.24, size_pt=7.0))
     ops.append(op_line(L_NOTES, [[x, y + h - 0.40], [x + w, y + h - 0.40]], lw=0.5))
-    yy = y + h - 0.62
-    for raw in DEFAULT_NOTES + list(ctx.notes_extra):
-        txt = raw.replace("{basis}", basis).replace("{crs}", CRS_SHORT) \
-                 .replace("{boundary_source}", bsrc)
-        ops.append(op_text(L_NOTES, (x + 0.14, yy), txt.replace("\n", " "), size=4.9, ha="left"))
-        yy -= 0.185
+    yy = y + h - 0.58
+    pitch = 0.145
+    floor = y + 0.14          # nothing may be drawn below this line
+    for raw in _build_notes(ctx, prof):
+        if yy < floor:
+            ops.append(op_text(L_NOTES, (x + 0.14, floor - 0.02),
+                               "... (continued on the coordinate data sheet)", size=4.6,
+                               ha="left"))
+            break
+        ops.append(op_text(L_NOTES, (x + 0.14, yy), str(raw).replace("\n", " ")[:150],
+                           size=5.6, ha="left"))
+        yy -= pitch
     return ops
 
 
@@ -1011,10 +1228,13 @@ def _certificate_blocks(ctx, x, y, w, h):
     Board, and (3) that land dedicated for public purposes has been accepted by
     the Board.
     """
+    prof = _state_profile(ctx)
     ops = [op_rect(L_CERT, x, y, w, h, lw=1.0)]
     ops.append(op_text(L_CERT, (x + w / 2, y + h - 0.24),
                        "DEDICATION AND CONSENT", size=7.5, bold=True))
+    ops.extend(_lettering_guides(x + 0.30, x + 0.30 + 2.5, y + h - 0.26, size_pt=7.5, layer=L_CERT))
     ops.append(op_line(L_CERT, [[x, y + h - 0.44], [x + w, y + h - 0.44]], lw=0.5))
+    juris_short = (ctx.jurisdiction or "the governing body").split(",")[0].strip()
     body = [
         "The undersigned, being the owner(s) of the land described on this plat,",
         "does hereby dedicate to the public the rights-of-way, easements, streets,",
@@ -1023,9 +1243,9 @@ def _certificate_blocks(ctx, x, y, w, h):
         "platting of the within tract as shown hereon.  (Item 6 \u2014 consent and",
         "agreement clause; Item 7 \u2014 statement of dedication.)",
         "",
-        "This plat was submitted before the Johnson County Zoning Board; it was",
-        "approved by the Board; and the land dedicated for public purposes has",
-        "been accepted by the Board.  (Article 27.)",
+        f"This plat was submitted before the {juris_short} planning/zoning",
+        "authority; it was approved by that authority; and the land dedicated for",
+        f"public purposes has been accepted.  ({prof['subdivision_authority']}.)",
         "",
         "No exceptions are taken in the legal description of this plat.  The legal",
         "description must match the exterior boundary of this drawing exactly.",
@@ -1039,11 +1259,11 @@ def _certificate_blocks(ctx, x, y, w, h):
     ops.append(op_line(L_CERT, [[x + 0.12, yy], [x + w - 0.12, yy]], lw=0.4))
     yy -= 0.22
     ops.append(op_text(L_CERT, (x + 0.12, yy),
-                       "TRANSMITTAL (Article 27): 15 paper copies + 1 reduced copy",
+                       "TRANSMITTAL: 15 paper copies + 1 reduced copy",
                        size=4.6, ha="left"))
     yy -= 0.20
     ops.append(op_text(L_CERT, (x + 0.12, yy),
-                       "no larger than 11\" x 17\" to the Zoning Administrator;",
+                       "no larger than 11\" x 17\" to the reviewing agency;",
                        size=4.6, ha="left"))
     yy -= 0.20
     ops.append(op_text(L_CERT, (x + 0.12, yy),
@@ -1053,43 +1273,51 @@ def _certificate_blocks(ctx, x, y, w, h):
 
 
 # JoCo Article 27: signature spaces required for exactly these six parties.
-SIGNATORIES = [
-    ("OWNER(S)", ["Name (printed): __________________________",
-                  "Signature: ___________________________",
-                  "Title / capacity: ____________________",
-                  "STATE OF KANSAS, COUNTY OF JOHNSON",
-                  "Notarized: ________________  Seal: ____"]),
-    ("ZONING BOARD CHAIRPERSON", ["Name (printed): __________________________",
-                                  "Signature: ___________________________",
-                                  "Seal + date: _________________________"]),
-    ("COUNTY ENGINEER", ["Name (printed): __________________________",
-                         "Signature: ___________________________",
-                         "Seal + date: _________________________",
-                         "Public Works reviewing official"]),
-    ("COUNTY CLERK", ["Name (printed): __________________________",
+def _signatories(ctx: PlatContext, prof: dict):
+    """Signature spaces required by the subdivision regulations and items 2-4, 20.
+
+    State-aware: the notary/certificate lines carry the correct state and the
+    professional block cites the correct surveyor-seal rule.
+    """
+    state_upper = prof["state_name"].upper()
+    return [
+        ("OWNER(S)", ["Name (printed): __________________________",
                       "Signature: ___________________________",
-                      "Certification that all due or unpaid real estate",
-                      "taxes are paid in full (item 20).  Seal + date: ____"]),
-    ("BOARD CHAIRPERSON", ["Name (printed): __________________________",
-                           "Signature: ___________________________",
-                           "Seal + date: _________________________",
-                           "(Board of County Commissioners)"]),
-    ("LICENSED PROFESSIONAL CERTIFIED TO PREPARE FINAL PLATS",
-     ["Name (lettered under signature): ____________",
-      "Signature: ___________________________",
-      "Kansas license no.: __________________",
-      "Seal, signature and date applied across the seal",
-      "per K.A.R. 66-6-1.  Date: _____________"]),
-]
+                      "Title / capacity: ____________________",
+                      f"STATE OF {state_upper}, COUNTY OF ________________",
+                      "Notarized: ________________  Seal: ____"]),
+        ("ZONING BOARD CHAIRPERSON", ["Name (printed): __________________________",
+                                      "Signature: ___________________________",
+                                      "Seal + date: _________________________"]),
+        ("COUNTY ENGINEER", ["Name (printed): __________________________",
+                             "Signature: ___________________________",
+                             "Seal + date: _________________________",
+                             "Public Works reviewing official"]),
+        ("COUNTY CLERK", ["Name (printed): __________________________",
+                          "Signature: ___________________________",
+                          "Certification that all due or unpaid real estate",
+                          "taxes are paid in full (item 20).  Seal + date: ____"]),
+        ("BOARD CHAIRPERSON", ["Name (printed): __________________________",
+                               "Signature: ___________________________",
+                               "Seal + date: _________________________",
+                               "(Board of County Commissioners)"]),
+        ("LICENSED PROFESSIONAL CERTIFIED TO PREPARE FINAL PLATS",
+         ["Name (lettered under signature): ____________",
+          "Signature: ___________________________",
+          f"{prof['state_name']} license no.: __________________",
+          "Seal, signature and date applied across the seal",
+          f"per {prof['seal_cite'].strip('()')}.  Date: _____________"]),
+    ]
 
 
 def _signature_blocks(ctx, x, y, w, h):
     """
-    Six signature spaces required by JoCo Article 27 and checklist items 2-4, 20.
+    Six signature spaces required by the subdivision regulations and checklist items 2-4, 20.
     Names must be lettered under every signature, notary included; corporate
     signers show the corporation name and titles under all signature lines
     (checklist item 3).
     """
+    prof = _state_profile(ctx)
     ops = [op_rect(L_SIGN, x, y, w, h, lw=1.0)]
     ops.append(op_text(L_SIGN, (x + w / 2, y + h - 0.22),
                        "SIGNATURE BLOCKS \u2014 ORIGINAL SIGNATURES ONLY",
@@ -1097,14 +1325,15 @@ def _signature_blocks(ctx, x, y, w, h):
     ops.append(op_text(L_SIGN, (x + w / 2, y + h - 0.44),
                        "(item 3: no stamps, no copies; names lettered under)",
                        size=4.5))
+    ops.extend(_lettering_guides(x + 0.30, x + 0.30 + 3.1, y + h - 0.24, size_pt=6.6, layer=L_SIGN))
     ops.append(op_line(L_SIGN, [[x, y + h - 0.58], [x + w, y + h - 0.58]], lw=0.5))
     yy = y + h - 0.80
-    for role, lines in SIGNATORIES:
+    for role, lines in _signatories(ctx, prof):
         ops.append(op_text(L_SIGN, (x + 0.12, yy), role, size=5.0, ha="left", bold=True))
         yy -= 0.205
         for ln in lines:
             if role == "OWNER(S)" and ln.startswith("Name (printed):") and ctx.owner_name:
-                ln = f"Name (printed): {ctx.owner_name}  (JoCo AIMS record owner)"
+                ln = f"Name (printed): {ctx.owner_name}  (county assessor record owner)"
             ops.append(op_text(L_SIGN, (x + 0.16, yy), ln, size=4.4, ha="left"))
             yy -= 0.185
         yy -= 0.10

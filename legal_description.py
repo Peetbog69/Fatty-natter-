@@ -27,7 +27,7 @@ import math
 from typing import Optional
 
 import geodesy as g
-from platgen import PlatContext, CRS_SHORT
+from platgen import PlatContext, CRS_SHORT, _state_profile
 
 
 def _ns_ew_words(bearing: str) -> str:
@@ -60,9 +60,11 @@ def generate_legal_description(ctx: PlatContext,
     date = date or ctx.date
 
     basis = ctx.basis_of_bearing or "NOT ESTABLISHED (must be stated before filing)"
-    crs = CRS_SHORT
+    prof = _state_profile(ctx)
+    crs = ctx.crs or prof["crs_short"]
     call = ctx.legal_call or ctx.str_call
     quarter = ctx.quarter_call or "(aliquot part not determined)"
+    juris = ctx.jurisdiction or "the county of record"
 
     pob = ctx.pob
     L: list[str] = []
@@ -71,14 +73,14 @@ def generate_legal_description(ctx: PlatContext,
     L.append("=" * 78)
     L.append("")
     L.append(f"Prepared by: {prepared_by}")
-    L.append(f"Kansas professional license no.: {license_no}")
+    L.append(f"{prof['state_name']} professional license no.: {license_no}")
     L.append(f"Date of preparation: {date}")
-    L.append(f"Johnson County, Kansas")
+    L.append(f"{juris}")
     L.append("")
 
     L.append("A tract of land being more particularly described as follows:")
     L.append("")
-    L.append(f"Being a part of {quarter} of {call}, Johnson County, Kansas, and being")
+    L.append(f"Being a part of {quarter} of {call}, {juris}, and being")
     L.append(f"more particularly bounded and described as follows:")
     L.append("")
 
@@ -86,7 +88,7 @@ def generate_legal_description(ctx: PlatContext,
     L.append("Commencing at the corner of said aliquot part;")
     L.append("")
     L.append(f"THENCE, the POINT OF BEGINNING is a corner of {quarter} of {call},")
-    L.append(f"Johnson County, Kansas, said point being monumented (see monument legend,")
+    L.append(f"{juris}, said point being monumented (see monument legend,")
     L.append(f"monument M1), and being at")
     L.append(f"    Northing {pob[1]:,.2f} feet and Easting {pob[0]:,.2f} feet")
     L.append(f"    ({crs});")
@@ -97,7 +99,7 @@ def generate_legal_description(ctx: PlatContext,
     L.append("")
     L.append("THENCE, with quadrant bearings referred to the basis of bearing stated")
     L.append("above (deflection angles are not used and would be prohibited on a")
-    L.append("Kansas plat or boundary description, KSLS Minimum Standards \u00a7V.3):")
+    L.append(f"{prof['state_name']} plat or boundary description, {prof['quadrant_cite']}):")
     L.append("")
 
     for i, c in enumerate(ctx.courses, start=1):
@@ -114,14 +116,14 @@ def generate_legal_description(ctx: PlatContext,
     L.append(f"and the tract shown hereon shall hereafter be known as {ctx.plat_name}.")
     L.append("")
     if ctx.closure:
-        L.append("CLOSURE (K.S.A. 58-2004/58-2005; JoCo checklist item 19)")
+        L.append(f"CLOSURE ({prof['closure_cite']}; item 19)")
         L.append(f"  Perimeter ................................. {ctx.closure.perimeter:,.2f} ft")
         L.append(f"  Sum of latitudes (N-S) .................... {ctx.closure.sum_lat:+,.4f} ft")
         L.append(f"  Sum of departures (E-W) ................... {ctx.closure.sum_dep:+,.4f} ft")
         L.append(f"  Linear error of closure ................... {ctx.closure.lec:,.4f} ft")
         L.append(f"  Precision ................................. {ctx.closure.precision_text}")
-        L.append(f"  KSLS \u00a7VIII tolerance (P/10,000 + 0.10 ft) .. {ctx.closure.tolerance_ft:,.4f} ft")
-        L.append(f"  Within KSLS \u00a7VIII .......................... "
+        L.append(f"  {prof['tol_label']} .. {ctx.closure.tolerance_ft:,.4f} ft")
+        L.append(f"  {prof['tol_ok_label']} .......... "
                  f"{'YES' if ctx.closure.ksls_ok else 'NO'}")
         L.append("")
     L.append("NO EXCEPTIONS are taken in this description.  This description is")
@@ -129,10 +131,10 @@ def generate_legal_description(ctx: PlatContext,
     L.append("on the plat, and it matches that exterior boundary exactly.")
     L.append("")
     L.append("Where the PLSS description and the coordinate description above")
-    L.append("conflict, the PLSS description prevails (2024 SB 424, Ch. 12).")
+    L.append(f"conflict, the PLSS description prevails ({prof['prevails_cite']}).")
     L.append("")
     L.append("A coordinate data sheet accompanies this description as a separate")
-    L.append("digital file (JoCo checklist item 19).")
+    L.append(f"digital file ({prof['coordinate_datasheet_cite']}).")
     L.append("")
     L.append(f"MONUMENTS: Monumentation is shown at every corner of the exterior")
     L.append(f"boundary of the tract.  {len(ctx.courses)} exterior corners.")

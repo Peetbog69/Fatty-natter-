@@ -1,545 +1,1438 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>PlotBot — Schlagel &amp; Associates</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;600;700&family=Open+Sans:wght@400;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PLOTBOT // PARCEL-TO-PLAT, FROM THE RECORD</title>
+<meta name="description" content="PlotBot — parcel to plat from the public record. Seven jurisdictions, live ArcGIS REST, closure printed on every sheet.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%232B2A27'/%3E%3Cpath d='M6 25 L16 6 L26 25 Z' fill='none' stroke='%23DAA520' stroke-width='2'/%3E%3C/svg%3E">
 <style>
-  :root {
-    --schlagel-blue: #0064a8;
-    --schlagel-gray: #636467;
-    --gray-light: #d1d3d4;
-    --gray-bg: #f5f5f5;
-    --gray-page: #f7f7f7;
-    --black: #111111;
-    --white: #ffffff;
-    --font-body: 'Open Sans', sans-serif;
-    --font-heading: 'Lato', sans-serif;
-    --shadow: 0 1px 3px rgba(0,0,0,0.08);
-  }
-  * { margin: 0; padding: 0; box-sizing: border-box; }
+/* ============================================================================
+   PLOTBOT — Proof-First Field Book
+   Palette and furniture per the 6-Seat MoA Council ruling, Rev A.
+   Ground #2B2A27 · Field book #F2D55C/#E8D5A3 · Ruling #8FB8C9/#7BA8B8
+   Margin #C0392B · Ink #171717/#2C2C2C · Red pencil #B3261E/#D9381E
+   Vellum #F4EBDD · Brass #B8860B/#DAA520 · Splash slate #3A5F7D
+   ========================================================================== */
 
-  body {
-    font-family: var(--font-body);
-    font-size: 16px;
-    color: var(--black);
-    line-height: 1.6;
-    background: var(--white);
-  }
+:root{
+  --desk:#2B2A27;
+  --desk-hi:#343330;
+  --desk-lo:#1E1D1B;
+  --paper:#F2D55C;
+  --paper-shade:#E8D5A3;
+  --paper-spine:#D4BC7A;
+  --rule:#8FB8C9;
+  --rule-heavy:#7BA8B8;
+  --margin-red:#C0392B;
+  --ink:#171717;
+  --graphite:#2C2C2C;
+  --pencil:#B3261E;
+  --pencil-hi:#D9381E;
+  --vellum:#F4EBDD;
+  --vellum-edge:#E3D7C3;
+  --brass:#B8860B;
+  --brass-ring:#8B6914;
+  --brass-face:#DAA520;
+  --brass-tri:#6B4F0E;
+  --brass-stamp:#4A3509;
+  --slate:#3A5F7D;
+  --mono:"Courier Prime","Courier New",Courier,ui-monospace,SFMono-Regular,Menlo,monospace;
+  --rule-step:24px;
+}
 
-  /* ── Top Bar ── */
-  .top-bar {
-    background: var(--schlagel-blue);
-    color: var(--white);
-    font-size: 13px;
-    padding: 6px 0;
-    text-align: center;
-    letter-spacing: 0.5px;
-  }
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:
+    radial-gradient(circle at 18% 0%,rgba(255,255,255,.045),transparent 42%),
+    radial-gradient(circle at 82% 100%,rgba(0,0,0,.45),transparent 55%),
+    var(--desk);
+  color:#E7E3DA;
+  font-family:var(--mono);
+  font-size:13px;
+  line-height:1.35;
+  min-height:100vh;
+  -webkit-font-smoothing:antialiased;
+}
+a{color:inherit}
+button{font-family:inherit;font-size:inherit;cursor:pointer}
+input,select,button{font-family:var(--mono)}
+::selection{background:#F2D55C;color:#171717}
 
-  /* ── Header ── */
-  .site-header {
-    background: var(--white);
-    border-bottom: 1px solid #e8e8e8;
-    padding: 16px 24px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    max-width: 1200px;
-    margin: 0 auto;
-  }
-  .logo {
-    font-family: var(--font-heading);
-    font-weight: 700;
-    font-size: 24px;
-    color: var(--schlagel-blue);
-    letter-spacing: -0.5px;
-  }
-  .logo span {
-    color: var(--schlagel-gray);
-    font-weight: 400;
-    font-size: 16px;
-    display: block;
-    letter-spacing: 1px;
-  }
-  .nav-links {
-    display: flex;
-    gap: 32px;
-    list-style: none;
-  }
-  .nav-links a {
-    font-family: var(--font-heading);
-    font-weight: 600;
-    font-size: 14px;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-    color: var(--schlagel-blue);
-    text-decoration: none;
-    transition: color 0.15s;
-  }
-  .nav-links a:hover { color: var(--schlagel-gray); }
+/* ---------------------------------------------------------------- splash */
+#splash{
+  position:fixed;top:0;left:0;right:0;z-index:9000;
+  height:44px;display:flex;align-items:center;justify-content:space-between;
+  padding:0 18px;
+  background:var(--slate);
+  color:#F2F6FA;
+  font-size:12px;letter-spacing:.12em;text-transform:uppercase;
+  border-bottom:1px solid #2C4A61;
+  box-shadow:0 6px 18px rgba(0,0,0,.45);
+  pointer-events:none;                 /* never blocks interaction */
+  transition:transform .18s ease-in,opacity .18s ease-in;
+}
+#splash .splash-dots{letter-spacing:.35em;opacity:.75}
+#splash.snap-off{transform:translateY(-100%);opacity:0}
+.splash-tag{
+  font-size:10px;letter-spacing:.18em;border:1px solid rgba(255,255,255,.45);
+  padding:2px 7px;border-radius:2px;opacity:.85;
+}
 
-  /* ── Hero ── */
-  .hero {
-    background: var(--schlagel-blue);
-    color: var(--white);
-    padding: 48px 24px;
-    text-align: center;
-  }
-  .hero h1 {
-    font-family: var(--font-heading);
-    font-weight: 600;
-    font-size: 32px;
-    margin-bottom: 8px;
-  }
-  .hero p {
-    font-size: 16px;
-    opacity: 0.85;
-    max-width: 600px;
-    margin: 0 auto;
-  }
+/* -------------------------------------------------------------- masthead */
+.masthead{
+  display:flex;justify-content:space-between;align-items:flex-end;gap:24px;
+  padding:20px 26px 14px;
+  border-bottom:1px solid rgba(255,255,255,.09);
+  background:linear-gradient(180deg,rgba(255,255,255,.035),transparent);
+}
+.mast-title{
+  font-size:22px;letter-spacing:.16em;font-weight:700;color:#F6F1E6;
+  text-transform:uppercase;
+}
+.mast-title .slash{color:var(--brass-face)}
+.mast-sub{
+  margin-top:5px;font-size:11.5px;letter-spacing:.13em;color:#A9A398;text-transform:uppercase;
+}
+.mast-right{text-align:right;font-size:10px;letter-spacing:.12em;color:#8E887D;line-height:1.5}
+.mast-meta b{color:#CFC8BA;font-weight:400}
+.mast-stamp{
+  display:inline-block;border:1px solid var(--brass-ring);color:var(--brass-face);
+  padding:2px 6px;margin-top:4px;letter-spacing:.16em;font-size:9px;
+}
 
-  /* ── Search Section ── */
-  .search-section {
-    max-width: 900px;
-    margin: -24px auto 0;
-    padding: 0 24px;
-    position: relative;
-    z-index: 2;
-  }
-  .search-bar {
-    display: flex;
-    background: var(--white);
-    border: 1px solid var(--gray-light);
-    border-radius: 4px;
-    box-shadow: var(--shadow);
-    overflow: hidden;
-  }
-  .search-bar input {
-    flex: 1;
-    border: none;
-    font-family: var(--font-body);
-    font-size: 16px;
-    padding: 14px 18px;
-    outline: none;
-    color: var(--black);
-  }
-  .search-bar input::placeholder { color: #999; }
-  .search-bar button {
-    background: var(--schlagel-blue);
-    color: var(--white);
-    border: none;
-    font-family: var(--font-heading);
-    font-weight: 600;
-    font-size: 14px;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-    padding: 0 32px;
-    cursor: pointer;
-    transition: background 0.15s;
-  }
-  .search-bar button:hover { background: #00528a; }
-  .search-bar button:disabled { opacity: 0.6; cursor: default; }
+/* ----------------------------------------------------------- control deck */
+.control-deck{
+  padding:12px 26px 10px;
+  border-bottom:1px solid rgba(255,255,255,.07);
+  background:linear-gradient(180deg,rgba(0,0,0,.22),rgba(0,0,0,.05));
+}
+.pill-row{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.pill{
+  background:#201F1D;border:1px solid #4A4740;color:#C9C3B6;
+  padding:5px 10px;border-radius:2px;font-size:10.5px;letter-spacing:.09em;
+  text-transform:uppercase;white-space:nowrap;transition:all .12s ease;
+}
+.pill:hover{border-color:var(--brass);color:#F0E9D8}
+.pill.active{
+  background:var(--brass-face);border-color:var(--brass-ring);color:#241B04;font-weight:700;
+}
+.pill .dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:#6E6A60;margin-right:6px;vertical-align:middle}
+.pill.active .dot{background:#241B04}
+.pill.ok .dot{background:#5E8C4A}
 
-  .example-hint {
-    margin-top: 8px;
-    font-size: 12px;
-    color: #999;
-    text-align: center;
-  }
-  .example-hint a {
-    color: var(--schlagel-blue);
-    text-decoration: none;
-    cursor: pointer;
-  }
-  .example-hint a:hover { text-decoration: underline; }
+.query-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+select.county,input.address{
+  background:#F4EBDD;color:#171717;border:1px solid #6B6459;
+  padding:8px 10px;font-size:12px;border-radius:2px;outline:none;
+}
+select.county{min-width:200px}
+input.address{flex:1 1 340px;min-width:220px;letter-spacing:.02em}
+input::placeholder{color:#8A8377}
+select.county:focus,input.address:focus{box-shadow:0 0 0 2px rgba(218,165,32,.55)}
+.btn{
+  border:1px solid #6B6459;background:#33312D;color:#EDE6D6;
+  padding:8px 14px;letter-spacing:.1em;text-transform:uppercase;font-size:11px;border-radius:2px;
+}
+.btn:hover{border-color:var(--brass);color:#FFF6DF}
+.btn.primary{background:var(--paper);color:#1B1607;border-color:#C7A93E;font-weight:700}
+.btn.primary:hover{background:#FFE783}
+.btn.ghost{background:transparent}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+.live-toggle{
+  display:flex;align-items:center;gap:7px;font-size:10.5px;letter-spacing:.08em;
+  color:#B9B2A5;text-transform:uppercase;user-select:none;cursor:pointer;
+  border:1px dashed #555049;padding:7px 10px;border-radius:2px;
+}
+.live-toggle input{accent-color:#DAA520;width:14px;height:14px}
+.live-toggle.on{border-color:var(--brass);color:#F2D55C}
 
-  /* ── Loading ── */
-  .loading {
-    display: none;
-    text-align: center;
-    padding: 40px;
-    color: var(--schlagel-gray);
-  }
-  .loading.active { display: block; }
-  .loading .spinner {
-    width: 32px; height: 32px;
-    border: 3px solid var(--gray-light);
-    border-top-color: var(--schlagel-blue);
-    border-radius: 50%;
-    animation: spin 0.8s linear infinite;
-    margin: 0 auto 14px;
-  }
-  @keyframes spin { to { transform: rotate(360deg); } }
+/* --------------------------------------------------------------- statusbar */
+.statusbar{
+  display:flex;align-items:center;gap:10px;
+  padding:7px 26px;font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;
+  color:#9E988C;border-bottom:1px solid rgba(255,255,255,.06);
+  background:rgba(0,0,0,.18);min-height:30px;
+}
+.statusbar .led{width:8px;height:8px;border-radius:50%;background:#5E8C4A;box-shadow:0 0 7px rgba(94,140,74,.8)}
+.statusbar.busy .led{background:var(--brass-face);animation:pulse .9s infinite ease-in-out}
+.statusbar.err .led{background:var(--pencil-hi)}
+.statusbar .msg{color:#D9D2C4}
+.statusbar .timing{margin-left:auto;color:#7E786D}
+@keyframes pulse{0%,100%{opacity:.35}50%{opacity:1}}
 
-  /* ── Results ── */
-  .results {
-    display: none;
-    max-width: 900px;
-    margin: 0 auto;
-    padding: 32px 24px 80px;
-  }
-  .results.active { display: block; }
+/* ------------------------------------------------------------------ panes */
+.desk{
+  display:grid;grid-template-columns:35% 65%;gap:16px;
+  padding:16px 20px 26px;align-items:start;
+}
+@media (max-width:1080px){ .desk{grid-template-columns:1fr} }
 
-  .error-msg {
-    background: #fef2f2;
-    border: 1px solid #fecaca;
-    border-radius: 4px;
-    padding: 16px 20px;
-    color: #dc2626;
-    font-size: 14px;
-    margin-bottom: 24px;
-  }
+/* --------------------------------------------------------- LEFT: field book */
+.fieldbook{
+  position:sticky;top:12px;
+  background:
+    linear-gradient(180deg,rgba(255,255,255,.20),rgba(255,255,255,0) 12%),
+    linear-gradient(90deg,var(--paper-spine) 0 9px,rgba(0,0,0,.15) 9px 11px,transparent 11px),
+    var(--paper);
+  border:1px solid #B49A3F;
+  border-radius:3px;
+  box-shadow:0 18px 38px rgba(0,0,0,.55), inset 0 0 0 1px rgba(255,255,255,.25);
+  color:var(--ink);
+  padding:0 0 0 9px;
+  max-height:calc(100vh - 120px);
+  overflow:hidden;
+  display:flex;flex-direction:column;
+}
+.fb-scroll{overflow-y:auto;padding:0 14px 16px 16px;
+  background-image:
+    repeating-linear-gradient(to bottom,transparent 0 95px,var(--rule-heavy) 95px 96px),
+    repeating-linear-gradient(to bottom,transparent 0 23px,var(--rule) 23px 24px);
+  background-position:0 0,0 0;
+}
+.fb-scroll::-webkit-scrollbar{width:9px}
+.fb-scroll::-webkit-scrollbar-thumb{background:#C6AC55;border-radius:4px}
 
-  /* ── Section Card ── */
-  .section-card {
-    background: var(--white);
-    border: 1px solid var(--gray-light);
-    border-radius: 4px;
-    margin-bottom: 16px;
-    box-shadow: var(--shadow);
-    overflow: hidden;
-  }
-  .section-head {
-    background: var(--gray-bg);
-    padding: 14px 20px;
-    border-bottom: 1px solid var(--gray-light);
-    font-family: var(--font-heading);
-    font-weight: 600;
-    font-size: 15px;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-    color: var(--schlagel-blue);
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-  .section-head .icon { font-size: 18px; }
-  .section-body {
-    padding: 16px 20px;
-    font-size: 15px;
-    line-height: 1.7;
-  }
-  .kv {
-    display: flex;
-    justify-content: space-between;
-    padding: 4px 0;
-    border-bottom: 1px solid #f0f0f0;
-  }
-  .kv:last-child { border-bottom: none; }
-  .kv-label { color: var(--schlagel-gray); font-size: 13px; min-width: 140px; }
-  .kv-value { font-weight: 600; color: var(--black); text-align: right; }
+.fb-head{
+  display:flex;justify-content:space-between;align-items:flex-start;gap:10px;
+  padding:12px 14px 10px 16px;
+  border-bottom:2px solid var(--ink);
+  background:linear-gradient(180deg,rgba(255,255,255,.30),rgba(255,255,255,.02));
+  position:relative;
+}
+.fb-title{
+  font-size:12px;letter-spacing:.18em;font-weight:700;text-transform:uppercase;line-height:1.4;
+}
+.fb-title small{display:block;font-size:9px;letter-spacing:.22em;font-weight:400;color:#4A4433;margin-top:2px}
+.fb-no{font-size:9.5px;letter-spacing:.16em;border-top:1px solid #6C6237;border-bottom:1px solid #6C6237;padding:2px 0;margin-top:6px;color:#3E392C}
+.fb-rule-note{font-size:8.5px;letter-spacing:.1em;color:#5D5433;margin-top:3px}
 
-  .list-item {
-    font-size: 14px;
-    padding: 3px 0;
-    color: var(--black);
-  }
-  .list-item .dim { color: var(--schlagel-gray); font-size: 12px; }
+/* brass control disk */
+.disk-wrap{flex:0 0 100px;width:100px}
+.disk-wrap svg{display:block;filter:drop-shadow(0 3px 4px rgba(0,0,0,.35))}
+.disk-caption{
+  font-size:7.5px;letter-spacing:.13em;text-align:center;color:#5B4A16;margin-top:3px;text-transform:uppercase;
+}
 
-  /* Badges */
-  .badge {
-    display: inline-block;
-    padding: 3px 10px;
-    border-radius: 3px;
-    font-size: 11px;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-  }
-  .badge-ok { background: #e6f4ea; color: #1e7e34; }
-  .badge-warn { background: #fef7e0; color: #b85c00; }
-  .badge-danger { background: #fce8e6; color: #c5221f; }
+/* provenance */
+.prov{
+  margin:12px 0 10px;border:1.5px solid var(--ink);padding:7px 9px 8px;background:rgba(255,255,255,.20);
+}
+.prov-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.prov-badge{
+  font-size:9px;letter-spacing:.14em;font-weight:700;text-transform:uppercase;
+  padding:3px 7px;border:1px solid var(--ink);background:var(--ink);color:var(--paper);
+}
+.prov-badge.gis{background:#5C2C1E;border-color:#5C2C1E;color:#F7E6D8}
+.prov-grade{font-size:8.5px;letter-spacing:.06em;color:#4A4433;text-transform:uppercase}
+.prov-src{
+  font-size:9.5px;line-height:1.45;margin-top:6px;color:#2A2620;
+  border-top:1px dotted #7A6E3E;padding-top:5px;word-break:break-word;
+}
 
-  /* Map */
-  .map-wrap {
-    height: 260px;
-    margin-bottom: 12px;
-    border: 1px solid var(--gray-light);
-    border-radius: 4px;
-    overflow: hidden;
-  }
-  #map { height: 100%; }
+/* data grid */
+.dgrid{display:grid;grid-template-columns:86px 1fr;gap:1px 8px;margin:0 0 12px;font-size:10.5px}
+.dgrid dt{
+  font-size:8.5px;letter-spacing:.12em;text-transform:uppercase;color:#5A5236;
+  border-bottom:1px solid rgba(23,23,23,.25);padding:3px 0;
+}
+.dgrid dd{
+  margin:0;border-bottom:1px solid rgba(23,23,23,.25);padding:3px 0;
+  font-weight:700;letter-spacing:.02em;word-break:break-word;
+}
+.dgrid dd.mono-lite{font-weight:400}
 
-  /* Footer */
-  .site-footer {
-    background: #000;
-    color: #999;
-    font-size: 13px;
-    text-align: center;
-    padding: 18px 24px;
-    margin-top: 60px;
-  }
-  .site-footer a { color: var(--schlagel-blue); }
+.section-label{
+  display:flex;align-items:baseline;gap:8px;margin:14px 0 6px;
+  font-size:9px;letter-spacing:.18em;text-transform:uppercase;color:#3E392C;
+  border-bottom:1.5px solid var(--ink);padding-bottom:3px;
+}
+.section-label .hint{margin-left:auto;font-size:8px;letter-spacing:.08em;color:#6B6242}
 
-  /* Print */
-  @media print {
-    .top-bar, .site-header, .hero, .search-section, .site-footer { display: none; }
-    body { font-size: 13px; }
-    .results { padding-top: 16px; }
-    .section-card { box-shadow: none; border: 1px solid #ccc; }
-  }
+/* traverse table */
+.traverse-wrap{background:rgba(255,255,255,.22);border:1px solid rgba(23,23,23,.55)}
+table.traverse{width:100%;border-collapse:collapse;font-size:10px;font-variant-numeric:tabular-nums}
+table.traverse th{
+  background:rgba(23,23,23,.88);color:var(--paper);font-weight:700;
+  font-size:8.5px;letter-spacing:.1em;text-transform:uppercase;text-align:right;
+  padding:4px 5px;white-space:nowrap;
+}
+table.traverse th:first-child{text-align:center}
+table.traverse td{
+  padding:2px 5px;border-bottom:1px solid rgba(23,23,23,.22);text-align:right;white-space:nowrap;
+}
+table.traverse td:first-child{text-align:center;font-weight:700;color:#1B1B1B}
+table.traverse tr:nth-child(even) td{background:rgba(255,255,255,.18)}
+table.traverse tbody tr{cursor:pointer}
+table.traverse tbody tr:hover td{background:rgba(218,165,32,.35)}
+table.traverse tbody tr.sel td{background:rgba(179,38,30,.22);box-shadow:inset 0 0 0 1px rgba(179,38,30,.5)}
+.table-foot{
+  display:flex;justify-content:space-between;align-items:center;gap:8px;
+  font-size:8.5px;letter-spacing:.08em;color:#4D452C;padding:4px 6px;border-top:1px solid rgba(23,23,23,.35);
+}
+.toggle-btn{
+  background:transparent;border:1px solid #3E392C;color:#2A2620;font-size:8.5px;
+  letter-spacing:.1em;text-transform:uppercase;padding:2px 6px;border-radius:2px;
+}
+.toggle-btn:hover{background:rgba(23,23,23,.14)}
+.toggle-btn.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+
+/* red pencil notes */
+.pencil-notes{margin:14px 0 4px;padding:0;list-style:none}
+.pencil-notes li{
+  position:relative;padding:3px 0 3px 16px;font-size:10.5px;color:var(--pencil);
+  letter-spacing:.05em;font-weight:700;text-transform:uppercase;
+  border-bottom:1px dotted rgba(179,38,30,.35);
+}
+.pencil-notes li::before{content:"→";position:absolute;left:0;color:var(--pencil-hi)}
+.pencil-notes li .sub{
+  display:block;font-weight:400;text-transform:none;letter-spacing:.02em;
+  font-size:9.5px;color:#7E2A22;margin-top:1px;
+}
+.pencil-notes li.warn{color:#8A3B12}
+.pencil-notes li.warn::before{color:#8A3B12}
+.pencil-notes li .flag{
+  font-size:8px;letter-spacing:.14em;border:1px solid currentColor;padding:0 4px;margin-left:5px;
+}
+
+/* legal description card */
+details.legal{
+  margin:14px 0 6px;border:1px solid rgba(23,23,23,.5);background:rgba(255,255,255,.28);
+}
+details.legal summary{
+  cursor:pointer;padding:6px 8px;font-size:9px;letter-spacing:.14em;text-transform:uppercase;
+  font-weight:700;list-style:none;display:flex;align-items:center;gap:8px;
+}
+details.legal summary::-webkit-details-marker{display:none}
+details.legal summary::before{content:"▸";color:#4A4433}
+details.legal[open] summary::before{content:"▾"}
+.legal-body{padding:0 8px 8px}
+pre.legal-text{
+  margin:0;max-height:220px;overflow:auto;white-space:pre-wrap;word-break:break-word;
+  font-size:9.5px;line-height:1.45;color:#241F18;background:rgba(255,255,255,.45);
+  border:1px solid rgba(23,23,23,.25);padding:8px;
+}
+.copy-btn{
+  margin-top:6px;background:var(--ink);color:var(--paper);border:1px solid var(--ink);
+  font-size:9px;letter-spacing:.12em;text-transform:uppercase;padding:4px 9px;border-radius:2px;
+}
+.copy-btn:hover{background:#333}
+
+/* --------------------------------------------------------- RIGHT: vellum */
+.sheet{
+  background:
+    radial-gradient(circle at 22% 12%,rgba(255,255,255,.55),transparent 48%),
+    radial-gradient(circle at 82% 88%,rgba(196,176,141,.30),transparent 55%),
+    var(--vellum);
+  border:1px solid #C9BBA1;
+  border-radius:3px;
+  box-shadow:0 22px 46px rgba(0,0,0,.55), inset 0 0 60px rgba(160,138,96,.18);
+  color:#231F19;
+  display:flex;flex-direction:column;
+  min-height:calc(100vh - 200px);
+  position:relative;
+}
+.sheet::after{
+  content:"";position:absolute;inset:0;pointer-events:none;border-radius:3px;
+  background-image:
+    repeating-linear-gradient(90deg,rgba(120,100,64,.055) 0 1px,transparent 1px 3px),
+    repeating-linear-gradient(0deg,rgba(120,100,64,.04) 0 1px,transparent 1px 4px);
+  mix-blend-mode:multiply;
+}
+.sheet-bar{
+  display:flex;flex-wrap:wrap;align-items:center;gap:8px;
+  padding:9px 12px;border-bottom:1px solid #C9BBA1;
+  background:linear-gradient(180deg,rgba(255,255,255,.5),rgba(255,255,255,.12));
+  position:relative;z-index:2;
+}
+.view-tabs{display:flex;gap:0;border:1px solid #8C8069;border-radius:2px;overflow:hidden}
+.view-tab{
+  background:transparent;border:0;border-right:1px solid #8C8067;color:#4A4234;
+  padding:6px 10px;font-size:9px;letter-spacing:.11em;text-transform:uppercase;
+}
+.view-tabs .view-tabs-sep{display:none}
+.view-tab:last-child{border-right:0}
+.view-tab:hover{background:rgba(218,165,32,.22)}
+.view-tab.active{background:#231F19;color:var(--vellum)}
+.dl-group{display:flex;gap:5px;flex-wrap:wrap;margin-left:auto}
+.dl{
+  display:inline-flex;align-items:center;gap:5px;text-decoration:none;
+  border:1px solid #8C8069;background:rgba(255,255,255,.45);color:#2A2419;
+  padding:5px 8px;font-size:8.5px;letter-spacing:.09em;text-transform:uppercase;border-radius:2px;
+}
+.dl:hover{background:#231F19;color:var(--vellum);border-color:#231F19}
+.dl[aria-disabled="true"]{opacity:.4;pointer-events:none}
+
+.viewer{
+  position:relative;flex:1;display:flex;align-items:center;justify-content:center;
+  padding:14px;min-height:420px;z-index:1;
+}
+.viewer img{
+  max-width:100%;max-height:calc(100vh - 330px);width:auto;height:auto;
+  background:#fff;border:1px solid #B7A98D;
+  box-shadow:0 10px 26px rgba(60,45,25,.35);
+  cursor:zoom-in;
+}
+.viewer svg{width:100%;height:auto;max-height:calc(100vh - 330px);background:#FBF6EC;border:1px solid #B7A98D;display:block}
+.viewer .empty{
+  text-align:center;color:#6C6151;font-size:11px;letter-spacing:.1em;text-transform:uppercase;padding:40px;
+}
+.sheet-stamp{
+  padding:9px 12px 11px;border-top:1px solid #C9BBA1;
+  font-size:9px;letter-spacing:.08em;color:#4A4234;text-transform:uppercase;line-height:1.5;
+  background:linear-gradient(0deg,rgba(255,255,255,.45),rgba(255,255,255,.05));position:relative;z-index:2;
+}
+.sheet-stamp b{color:#231F19}
+.sheet-stamp .not-rec{
+  display:inline-block;border:1.5px solid #8A2B22;color:#8A2B22;padding:1px 6px;
+  font-weight:700;letter-spacing:.16em;margin-right:8px;transform:rotate(-.6deg);
+}
+.sheet-meta{display:flex;gap:14px;flex-wrap:wrap;margin-top:5px;font-size:8.5px;color:#6A6151;text-transform:uppercase}
+.sheet-meta b{color:#3A342A;font-weight:700}
+
+/* svg course styling */
+.course-hit{fill:none;stroke:#171717;stroke-width:2.2}
+.course-hit:hover{stroke:var(--pencil-hi);stroke-width:4}
+.course-hit.sel{stroke:var(--pencil-hi);stroke-width:4}
+.course-label{font-family:var(--mono);font-size:9px;fill:#2A2419}
+.course-dist{font-family:var(--mono);font-size:9px;fill:#7A3A12}
+.pob-mark{fill:var(--pencil-hi)}
+.pob-ring{fill:none;stroke:var(--pencil);stroke-width:1.4}
+.pob-label{font-family:var(--mono);font-size:9.5px;fill:#8A2B22;font-weight:700}
+.svg-frame{fill:#FBF6EC;stroke:#B7A98D}
+.svg-grid{stroke:#E6DCC8;stroke-width:.6}
+
+/* --------------------------------------------------------------- lightbox */
+.lightbox{
+  position:fixed;inset:0;z-index:9500;display:none;
+  background:rgba(12,11,10,.94);
+  align-items:center;justify-content:center;overflow:hidden;
+}
+.lightbox.on{display:flex}
+.lightbox img{
+  max-width:none;transform-origin:center center;cursor:grab;user-select:none;
+  box-shadow:0 24px 60px rgba(0,0,0,.8);background:#fff;
+}
+.lightbox img.dragging{cursor:grabbing}
+.lb-bar{
+  position:absolute;top:0;left:0;right:0;display:flex;gap:10px;align-items:center;
+  padding:10px 14px;background:rgba(20,19,17,.9);border-bottom:1px solid #3A3833;
+  color:#CFC8BA;font-size:10px;letter-spacing:.12em;text-transform:uppercase;
+}
+.lb-bar .lb-close{
+  margin-left:auto;background:transparent;border:1px solid #5A554C;color:#E8E1D1;
+  padding:5px 10px;font-size:10px;letter-spacing:.12em;
+}
+.lb-bar .lb-close:hover{border-color:var(--brass);color:#FFF3D4}
+.lb-hint{color:#8C8578;letter-spacing:.06em;text-transform:none;font-size:10px}
+
+/* ------------------------------------------------------------------ footer */
+.foot{
+  padding:0 26px 26px;color:#7C766B;font-size:9px;letter-spacing:.12em;text-transform:uppercase;
+  display:flex;gap:18px;flex-wrap:wrap;
+}
+.foot b{color:#B5AEA1;font-weight:400}
+.foot .sep{opacity:.4}
+
+/* toast */
+#toast{
+  position:fixed;left:50%;bottom:22px;transform:translate(-50%,20px);
+  background:#171717;color:#F2D55C;border:1px solid var(--brass);
+  padding:9px 16px;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;
+  opacity:0;pointer-events:none;transition:all .2s ease;z-index:9600;
+}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+
+/* utilities */
+.hidden{display:none !important}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+
+@media (max-width:720px){
+  .masthead{padding:14px 14px 10px;flex-direction:column;align-items:flex-start;gap:8px}
+  .control-deck,.statusbar{padding-left:14px;padding-right:14px}
+  .desk{padding:12px;gap:12px}
+  .fieldbook{position:static;max-height:none}
+  .mast-right{text-align:left}
+}
 </style>
 </head>
 <body>
 
-<div class="top-bar">ALTA Survey Intelligence &bull; Johnson County, Kansas</div>
+<!-- 0.6s satire splash: skippable, never blocks interaction -->
+<div id="splash" role="status" aria-live="polite">
+  <span>Q4 AI Initiative v0.1 &mdash; Initializing Enterprise Survey Wrapper...</span>
+  <span class="splash-dots">•••</span>
+  <span class="splash-tag">SKIPPABLE &middot; CLICK TO SKIP</span>
+</div>
 
-<header class="site-header">
-  <div class="logo">
-    PlotBot
-    <span>Schlagel &amp; Associates</span>
+<header class="masthead">
+  <div class="mast-left">
+    <div class="mast-title">PLOTBOT <span class="slash">//</span> PARCEL-TO-PLAT, FROM THE RECORD</div>
+    <div class="mast-sub">Seven Jurisdictions &middot; Live Public ArcGIS REST &middot; Closure Printed on Every Sheet</div>
   </div>
-  <ul class="nav-links">
-    <li><a href="#">Report</a></li>
-    <li><a href="#">History</a></li>
-    <li><a href="#">About</a></li>
-  </ul>
+  <div class="mast-right">
+    <div class="mast-meta">FIELD BOOK <b>PLOTBOT / MOA-COUNCIL / 001</b></div>
+    <div class="mast-meta">SHEET <b>30&Prime;&times;36&Prime; &middot; NAD83 STATE PLANE (US FT)</b></div>
+    <div class="mast-stamp" id="engineStamp">ENGINE IDLE</div>
+  </div>
 </header>
 
-<section class="hero">
-  <h1>ALTA Survey Report</h1>
-  <p>Enter an address to compile flood zone, PLSS, soils, monuments, utilities, and watershed data from Johnson County live GIS services.</p>
+<section class="control-deck">
+  <div class="pill-row" id="presetBar" aria-label="Flagship jurisdiction presets"></div>
+  <div class="query-row">
+    <label class="sr" for="countySelect">County</label>
+    <select class="county" id="countySelect">
+      <option value="auto">Auto-Detect</option>
+      <option value="joco">Johnson Co. KS</option>
+      <option value="leavenworth">Leavenworth Co. KS</option>
+      <option value="kcmo">Kansas City MO</option>
+      <option value="jackson">Jackson Co. MO</option>
+      <option value="cass">Cass Co. MO</option>
+      <option value="douglas">Douglas Co. KS</option>
+      <option value="greene">Greene Co. MO</option>
+    </select>
+    <label class="sr" for="addressInput">Address</label>
+    <input class="address" id="addressInput" type="text" spellcheck="false" autocomplete="off"
+           placeholder="111 S Cherry St, Olathe, KS" value="111 S Cherry St, Olathe, KS">
+    <button class="btn primary" id="draftBtn" type="button">[DRAFT PLAT]</button>
+    <label class="live-toggle" id="liveToggleLabel" title="Bypass the pre-rendered cache and hit county ArcGIS REST live">
+      <input type="checkbox" id="liveToggle"> [LIVE ARCGIS RE-FETCH]
+    </label>
+  </div>
 </section>
 
-<div class="search-section">
-  <div class="search-bar">
-    <input type="text" id="addr" placeholder="Enter address or property ID..." autofocus autocomplete="off">
-    <button id="searchBtn" onclick="search()">Generate Report</button>
-  </div>
-  <div class="example-hint">
-    Try: <a onclick="fill('111 S Cherry St, Olathe, KS')">111 S Cherry St</a> &bull;
-    <a onclick="fill('5150 W 127th St, Leawood, KS')">5150 W 127th St</a> &bull;
-    <a onclick="fill('7900 Renner Rd, Lenexa, KS')">7900 Renner Rd</a>
-  </div>
+<div class="statusbar" id="statusBar">
+  <span class="led"></span>
+  <span class="msg" id="statusMsg">Standing by &middot; cache-first fixtures armed</span>
+  <span class="timing" id="statusTiming"></span>
 </div>
 
-<div class="loading" id="loading">
-  <div class="spinner"></div>
-  Compiling survey data&hellip;
+<main class="desk">
+
+  <!-- ============================================ LEFT: weatherproof field book -->
+  <aside class="fieldbook" aria-label="Level and transit field book">
+    <div class="fb-head">
+      <div>
+        <div class="fb-title">Level / Transit Book No. 420
+          <small>Boundary Traverse &middot; Waterproof &middot; 0.25&Prime; Ruling</small>
+        </div>
+        <div class="fb-no">PLAT NO. <span id="fbPlatNo">&mdash;</span> &nbsp;|&nbsp; DATE <span id="fbDate">&mdash;</span></div>
+        <div class="fb-rule-note">RULING: 24 PX (0.25 IN) &middot; HEAVY EVERY 4TH LINE</div>
+      </div>
+      <div class="disk-wrap">
+        <svg id="controlDisk" viewBox="0 0 100 100" width="100" height="100" role="img"
+             aria-label="Stamped brass control disk, NAD83 state plane point of beginning">
+          <defs>
+            <radialGradient id="brassGrad" cx="38%" cy="30%" r="75%">
+              <stop offset="0%" stop-color="#F0CE6A"/>
+              <stop offset="55%" stop-color="#DAA520"/>
+              <stop offset="100%" stop-color="#B8860B"/>
+            </radialGradient>
+            <path id="diskRimPath" d="M 50,50 m -38,0 a 38,38 0 1,1 76,0 a 38,38 0 1,1 -76,0"/>
+          </defs>
+          <circle cx="50" cy="50" r="47" fill="#8B6914"/>
+          <circle cx="50" cy="50" r="45" fill="url(#brassGrad)" stroke="#6B4F0E" stroke-width="1"/>
+          <circle cx="50" cy="50" r="35" fill="#DAA520" stroke="#8B6914" stroke-width="1.1"/>
+          <circle cx="50" cy="50" r="31" fill="none" stroke="#B8860B" stroke-width=".7"/>
+          <text font-family="Courier New, monospace" font-size="5.6" fill="#4A3509" letter-spacing=".55">
+            <textPath href="#diskRimPath" startOffset="2%">PLOTBOT &middot; NAD83 STATE PLANE CONTROL &middot; US SURVEY FEET</textPath>
+          </text>
+          <path d="M 50 39 L 57.5 52.5 L 42.5 52.5 Z" fill="#6B4F0E"/>
+          <circle cx="50" cy="52.5" r="1.6" fill="#4A3509"/>
+          <text x="50" y="62" text-anchor="middle" font-family="Courier New, monospace"
+                font-size="4.6" fill="#4A3509" font-weight="bold" id="diskPobN">N: &mdash;</text>
+          <text x="50" y="68.5" text-anchor="middle" font-family="Courier New, monospace"
+                font-size="4.6" fill="#4A3509" font-weight="bold" id="diskPobE">E: &mdash;</text>
+          <text x="50" y="76" text-anchor="middle" font-family="Courier New, monospace"
+                font-size="3.5" fill="#4A3509" letter-spacing=".2">DEMO CONTROL &mdash; NOT AN NGS PID</text>
+        </svg>
+        <div class="disk-caption">POB STAMP &middot; STATE PLANE</div>
+      </div>
+    </div>
+
+    <div class="fb-scroll" id="fbScroll">
+
+      <div class="prov" id="provBlock">
+        <div class="prov-top">
+          <span class="prov-badge" id="provBadge">NO PARCEL LOADED</span>
+          <span class="prov-grade" id="provGrade">&mdash;</span>
+        </div>
+        <div class="prov-src" id="provSource">Pick a jurisdiction pill or draft a plat from an address.</div>
+      </div>
+
+      <dl class="dgrid">
+        <dt>Owner</dt><dd id="fOwner">&mdash;</dd>
+        <dt>APN / PID</dt><dd id="fParcel">&mdash;</dd>
+        <dt>Book / Page</dt><dd id="fBookPage">&mdash;</dd>
+        <dt>PLSS</dt><dd id="fPlss" class="mono-lite">&mdash;</dd>
+        <dt>Acreage</dt><dd id="fAcreage">&mdash;</dd>
+        <dt>Jurisdiction</dt><dd id="fJurisdiction" class="mono-lite">&mdash;</dd>
+        <dt>CRS</dt><dd id="fCrs" class="mono-lite">&mdash;</dd>
+        <dt>Basis / Bear</dt><dd id="fBasis" class="mono-lite">&mdash;</dd>
+      </dl>
+
+      <div class="section-label">
+        Traverse &mdash; Boundary Courses
+        <span class="hint" id="courseCount">0 COURSES</span>
+      </div>
+      <div class="traverse-wrap">
+        <table class="traverse">
+          <thead><tr id="traverseHead"></tr></thead>
+          <tbody id="traverseBody">
+            <tr><td colspan="5" style="text-align:center;padding:10px;color:#4D452C">NO TRAVERSE LOADED</td></tr>
+          </tbody>
+        </table>
+        <div class="table-foot">
+          <span id="tableModeLabel">MODE: LAT / DEP (dN, dE)</span>
+          <button class="toggle-btn" id="tableToggle" type="button">TOGGLE &rarr; N / E</button>
+        </div>
+      </div>
+
+      <div class="section-label">Party Chief &mdash; Red Pencil</div>
+      <ul class="pencil-notes" id="pencilNotes">
+        <li>NO CLOSURE COMPUTED<span class="sub">Load a bundle to print closure.</span></li>
+      </ul>
+
+      <details class="legal" id="legalCard">
+        <summary>Metes &amp; Bounds &mdash; Legal Description</summary>
+        <div class="legal-body">
+          <pre class="legal-text" id="legalText">No legal description loaded.</pre>
+          <button class="copy-btn" id="copyLegal" type="button">[COPY LEGAL]</button>
+        </div>
+      </details>
+    </div>
+  </aside>
+
+  <!-- ========================================= RIGHT: ink-on-vellum plat sheet -->
+  <section class="sheet" aria-label="Drafted plat sheet">
+    <div class="sheet-bar">
+      <div class="view-tabs" role="tablist" aria-label="Sheet views">
+        <button class="view-tab active" data-view="zoom" role="tab" type="button">[TRACT BOUNDARY ZOOM]</button>
+        <button class="view-tab" data-view="full" role="tab" type="button">[FULL 30&Prime;&times;36&Prime; PLAT SHEET]</button>
+        <button class="view-tab" data-view="svg" role="tab" type="button">[INTERACTIVE VECTOR SVG]</button>
+      </div>
+      <div class="dl-group">
+        <a class="dl" id="dlDxf" href="#" aria-disabled="true" download>&#11015; 30&Prime;&times;36&Prime; CAD (.DXF)</a>
+        <a class="dl" id="dlPdf" href="#" aria-disabled="true" download>&#11015; ARCHIVAL PLAT (.PDF)</a>
+        <a class="dl" id="dlPng" href="#" aria-disabled="true" download>&#11015; HIRES SHEET (.PNG)</a>
+        <a class="dl" id="dlCsv" href="#" aria-disabled="true" download>&#11015; COORD DATASHEET (.CSV)</a>
+        <a class="dl" id="dlTxt" href="#" aria-disabled="true" download>&#11015; METES &amp; BOUNDS (.TXT)</a>
+      </div>
+    </div>
+
+    <div class="viewer" id="viewer">
+      <div class="empty" id="viewerEmpty">Select a jurisdiction pill to load a pre-rendered sheet.</div>
+      <img id="sheetImg" class="hidden" alt="Drafted plat sheet, 30 by 36 inches, ink on vellum">
+      <div id="svgHost" class="hidden"></div>
+    </div>
+
+    <div class="sheet-stamp">
+      <span class="not-rec">PRELIMINARY / DEMO</span>
+      NOT FOR RECORDING &middot; Closure's printed on the sheet. That's trig and public GIS records, not a Q4 AI wrapper.
+      <div class="sheet-meta" id="sheetMeta">
+        <span>PLAT <b id="metaPlat">&mdash;</b></span>
+        <span>PARCEL <b id="metaParcel">&mdash;</b></span>
+        <span>SHEET <b id="metaSheet">&mdash;</b></span>
+        <span>SCALE <b id="metaScale">&mdash;</b></span>
+        <span>RENDER <b id="metaRender">&mdash;</b></span>
+        <span>SOURCE <b id="metaSource">&mdash;</b></span>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="foot">
+  <span><b>PLOTBOT</b> &middot; PARCEL-TO-PLAT, FROM THE RECORD</span>
+  <span class="sep">|</span>
+  <span>ENGINE <b>platgen.py &middot; geodesy.py &middot; selfaudit.py</b></span>
+  <span class="sep">|</span>
+  <span>JURISDICTIONS <b>JOCO &middot; GREENE &middot; LEAVENWORTH &middot; KCMO &middot; JACKSON &middot; CASS &middot; DOUGLAS</b></span>
+  <span class="sep">|</span>
+  <span>PRESETS <b id="footPresets">&mdash;</b></span>
+  <span class="sep">|</span>
+  <span>API <b>GET /presets &middot; GET /output/&lt;file&gt; &middot; POST /plat</b></span>
 </div>
 
-<div class="results" id="results"></div>
+<!-- lightbox -->
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Zoomed plat sheet">
+  <div class="lb-bar">
+    <span id="lbTitle">PLAT SHEET</span>
+    <span class="lb-hint">drag to pan &middot; wheel to zoom &middot; ESC to close</span>
+    <button class="lb-close" id="lbClose" type="button">CLOSE [ESC]</button>
+  </div>
+  <img id="lbImg" alt="Zoomed plat sheet">
+</div>
 
-<footer class="site-footer">
-  &copy; 2026 PlotBot &bull; Schlagel &amp; Associates, P.A. &bull; Built by Tyler
-</footer>
-
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<div id="toast" role="status" aria-live="polite"></div>
 <script>
-let map = null;
+/* ============================================================================
+   PLOTBOT PORTAL — Proof-First Field Book
+   Data contract: county_sources.generate_plat_bundle() bundle JSON.
+   Cache-first: /presets -> /output/<slug>_bundle.json (<50 ms, no live REST).
+   Live path:   POST /plat {address, county, force_live} -> full bundle.
+   ========================================================================== */
+(function () {
+  "use strict";
 
-document.getElementById('addr').addEventListener('keydown', e => {
-  if (e.key === 'Enter') search();
-});
+  var $ = function (id) { return document.getElementById(id); };
 
-function fill(addr) {
-  document.getElementById('addr').value = addr;
-  search();
-}
+  var FALLBACK_PRESETS = [
+    { label: "Olathe \u00b7 JoCo KS", address: "111 S Cherry St, Olathe, KS", county_key: "joco" },
+    { label: "Shawnee \u00b7 JoCo KS", address: "13800 W 63rd St, Shawnee, KS", county_key: "joco" },
+    { label: "Tonganoxie \u00b7 Leavenworth KS", address: "24525 GARRETT RD, TONGANOXIE, KS", county_key: "leavenworth" },
+    { label: "Basehor \u00b7 Leavenworth KS", address: "14110 FAIRMOUNT RD, BASEHOR, KS", county_key: "leavenworth" },
+    { label: "Kansas City \u00b7 MO", address: "3701 PROSPECT AVE, KANSAS CITY, MO", county_key: "kcmo" },
+    { label: "Lee's Summit \u00b7 Jackson MO", address: "1216 NE KENWOOD DR, LEES SUMMIT, MO", county_key: "jackson" },
+    { label: "Harrisonville \u00b7 Cass MO", address: "209 E CHELSEA LN, HARRISONVILLE, MO", county_key: "cass" },
+    { label: "Lawrence \u00b7 Douglas KS", address: "601 KASOLD DR, LAWRENCE, KS", county_key: "douglas" },
+    { label: "Springfield \u00b7 Greene MO", address: "3155 S FERGUSON AVE, SPRINGFIELD, MO", county_key: "greene" }
+  ];
 
-async function search() {
-  const addr = document.getElementById('addr').value.trim();
-  if (!addr) return;
+  var LOADING_LINES = [
+    "Pulling parcel ring from county GIS...",
+    "Computing bearings and misclosure...",
+    "Running Q4 AI... (kidding. This is trig.)",
+    "Drafting in ink. Vellum takes a minute."
+  ];
 
-  document.getElementById('loading').classList.add('active');
-  document.getElementById('results').classList.remove('active');
-  document.getElementById('results').innerHTML = '';
-  document.getElementById('searchBtn').disabled = true;
-
-  try {
-    const resp = await fetch('/query', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({address: addr})
-    });
-    const data = await resp.json();
-    if (data.error) { showError(data.error); }
-    else { renderReport(data); }
-  } catch (err) {
-    showError('Cannot connect to PlotBot server. Is it running?');
-  } finally {
-    document.getElementById('loading').classList.remove('active');
-    document.getElementById('searchBtn').disabled = false;
-  }
-}
-
-function showError(msg) {
-  document.getElementById('results').innerHTML =
-    `<div class="error-msg">${escapeHtml(msg)}</div>`;
-  document.getElementById('results').classList.add('active');
-}
-
-function renderReport(r) {
-  const g = r.geocode;
-  const f = r.flood;
-  const soils = r.soils;
-  const mons = r.monuments;
-  const corners = r.section_corners;
-  const plss = r.plss;
-  const ws = r.watershed;
-  const utils = r.utilities;
-  const bfe = r.bfe;
-
-  let html = '';
-
-  // ── Location ──
-  let locBody = '';
-  locBody += kv('Address', g.address);
-  locBody += kv('City', g.city);
-  locBody += kv('County', g.county);
-  locBody += kv('Match Score', g.score + '/100 — ' + g.addr_type);
-  locBody += kv('Coordinates', `${g.x?.toFixed(0)}, ${g.y?.toFixed(0)} ft`);
-  locBody += `<div class="map-wrap"><div id="map"></div></div>`;
-  html += section('map-marker', 'Location', locBody);
-
-  // ── Flood ──
-  let floodBody = '';
-  if (!f.in_flood_zone) {
-    floodBody += `<div style="margin-bottom:10px"><span class="badge badge-ok">Not in Flood Zone</span> Outside 1% annual chance floodplain.</div>`;
-  } else if (f.sfha) {
-    floodBody += `<div style="margin-bottom:10px"><span class="badge badge-danger">SFHA — Flood Zone</span> ${f.summary}</div>`;
-  } else {
-    floodBody += `<div style="margin-bottom:10px"><span class="badge badge-warn">Flood Zone — Non-SFHA</span> ${f.summary}</div>`;
-  }
-  for (const z of (f.flood_zones || [])) {
-    floodBody += `<div class="list-item"><strong>Zone ${z.zone}</strong> — ${z.zone_desc || ''}`;
-    if (z.static_bfe) floodBody += ` &bull; BFE: ${z.static_bfe} ft`;
-    floodBody += '</div>';
-  }
-  if (bfe.bfe_lines && bfe.bfe_lines.length) {
-    floodBody += `<div class="list-item dim">BFE lines nearby: ${bfe.count}</div>`;
-  }
-  html += section('water', 'FEMA Flood Zone', floodBody);
-
-  // ── PLSS ──
-  let plssBody = '';
-  if (plss.sections && plss.sections.length) {
-    const s = plss.sections[0];
-    if (s.section) plssBody += kv('Section', s.section);
-    if (s.township) plssBody += kv('Township', s.township);
-    if (s.range) plssBody += kv('Range', s.range);
-    if (s.pls_twp_rng) plssBody += kv('T-R-S', s.pls_twp_rng);
-  }
-  if (plss.quarters && plss.quarters.length && plss.quarters[0].qq) {
-    plssBody += kv('Quarter Section', plss.quarters[0].qq);
-  }
-  if (!plssBody) plssBody = '<div style="color:#999">No PLSS data</div>';
-  html += section('crosshairs', 'PLSS / Legal Description', plssBody);
-
-  // ── Soils ──
-  let soilsBody = '';
-  if (soils.soils && soils.soils.length) {
-    soilsBody += `<div style="margin-bottom:8px">${soils.count} soil type(s) at this location:</div>`;
-    for (const s of soils.soils) {
-      const name = s.muname || s.compname || s.MUSYM || s.MUSYM_NAME || s.Mapunit_name || '';
-      if (name) soilsBody += `<div class="list-item">${escapeHtml(String(name))}</div>`;
-    }
-  } else {
-    soilsBody = '<div style="color:#999">No soil data returned</div>';
-  }
-  html += section('leaf', 'Soils (SSURGO)', soilsBody);
-
-  // ── Monuments ──
-  let monBody = `<div style="margin-bottom:6px"><strong>${mons.count}</strong> monument(s) — ${mons.radius_ft} ft radius</div>`;
-  for (const m of (mons.monuments || []).slice(0, 5)) {
-    const name = m.Point_Name || m.NAME || '';
-    const coord = m.Coordinate || '';
-    const type = m.Type_ || '';
-    const desc = m.Monument_D || '';
-    let label = name ? `${name} (${coord})` : coord;
-    if (type) label += ` [${type}]`;
-    monBody += `<div class="list-item">${escapeHtml(label)}</div>`;
-    if (desc) monBody += `<div class="list-item dim">${escapeHtml(desc)}</div>`;
-  }
-  monBody += `<div style="margin-top:12px"><strong>${corners.count}</strong> section corner(s) — ${corners.radius_ft} ft radius</div>`;
-  for (const c of (corners.section_corners || []).slice(0, 5)) {
-    const coord = c.Coordinate || '';
-    const desc = c.Monument_D || '';
-    monBody += `<div class="list-item">${escapeHtml(coord)}</div>`;
-    if (desc) monBody += `<div class="list-item dim">${escapeHtml(desc)}</div>`;
-  }
-  html += section('map-pin', 'Survey Monuments', monBody);
-
-  // ── Watershed ──
-  let wsBody = '';
-  if (ws.watersheds && ws.watersheds.length) {
-    const w = ws.watersheds[0];
-    const name = w.NAME || w.WATERSHED_NAME || w.WSHED_NAME || 'Unknown';
-    const acres = w.ACRES;
-    wsBody += kv('Watershed', name + (acres ? ` (${Number(acres).toLocaleString()} acres)` : ''));
-  }
-  if (ws.sub_watersheds && ws.sub_watersheds.length) {
-    const sw = ws.sub_watersheds[0];
-    const name = sw.WSHED_COMP || sw.SUB_WSHED_ID || sw.NAME || 'Unknown';
-    wsBody += kv('Sub-Watershed', name);
-  }
-  if (!wsBody) wsBody = '<div style="color:#999">No watershed data</div>';
-  html += section('droplet', 'Watershed', wsBody);
-
-  // ── Utilities ──
-  let utilBody = '';
-  for (const [key, areas] of Object.entries(utils)) {
-    if (areas && areas.length) {
-      const provider = areas[0].PROVIDERNAME || areas[0].ProviderName ||
-                       areas[0].PROVIDER || areas[0].NAME || 'Unknown';
-      utilBody += kv(key.charAt(0).toUpperCase() + key.slice(1), provider + ' ✓');
-    } else {
-      utilBody += `<div class="kv"><span class="kv-label">${key.charAt(0).toUpperCase() + key.slice(1)}</span><span class="badge badge-warn">No data</span></div>`;
-    }
-  }
-  if (!utilBody) utilBody = '<div style="color:#999">No utility data</div>';
-  html += section('zap', 'Utility Service Areas', utilBody);
-
-  // ── Footer ──
-  html += `<div style="text-align:center;padding:20px 0;font-size:12px;color:var(--schlagel-gray)">
-    Report generated in ${r.query_time_sec}s &bull; ${r.generated_at || ''}
-  </div>`;
-
-  document.getElementById('results').innerHTML = html;
-  document.getElementById('results').classList.add('active');
-
-  // Map
-  setTimeout(() => {
-    const mapEl = document.getElementById('map');
-    if (!mapEl) return;
-    if (map) { map.remove(); map = null; }
-    const lat = 38.85 + (g.y - 200000) * 0.000003;
-    const lon = -94.82 + (g.x - 2200000) * 0.000004;
-    map = L.map('map').setView([lat, lon], 16);
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a>',
-      maxZoom: 19
-    }).addTo(map);
-    L.circleMarker([lat, lon], { radius: 8, color: '#0064a8', fillColor: '#0064a8', fillOpacity: 0.5, weight: 2 })
-     .addTo(map).bindPopup(g.address);
-    map.invalidateSize();
-  }, 100);
-}
-
-function section(icon, title, body) {
-  const icons = {
-    'map-marker': '📍', 'water': '🌊', 'crosshairs': '📐', 'leaf': '🌱',
-    'map-pin': '📍', 'droplet': '💧', 'zap': '⚡'
+  var state = {
+    bundle: null,
+    presets: [],
+    activeSlug: null,
+    view: "zoom",
+    tableMode: "latdep",   /* latdep | ne */
+    courseIndex: null,
+    cache: {},
+    busy: false,
+    svgCache: {}
   };
-  return `<div class="section-card">
-    <div class="section-head"><span class="icon">${icons[icon]||'•'}</span>${escapeHtml(title)}</div>
-    <div class="section-body">${body}</div>
-  </div>`;
-}
 
-function kv(label, value) {
-  return `<div class="kv"><span class="kv-label">${label}</span><span class="kv-value">${escapeHtml(String(value))}</span></div>`;
-}
+  /* -------------------------------------------------------------- utilities */
+  function num(v, d) {
+    if (v === null || v === undefined || v === "" || isNaN(Number(v))) return "\u2014";
+    var n = Number(v);
+    var dec = (d === undefined) ? 2 : d;
+    return n.toLocaleString("en-US", { minimumFractionDigits: dec, maximumFractionDigits: dec });
+  }
+  function txt(v) {
+    if (v === null || v === undefined || v === "") return "\u2014";
+    return String(v);
+  }
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c];
+    });
+  }
+  function slugify(t) {
+    var s = String(t).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+    return s.slice(0, 64) || "parcel";
+  }
+  function toast(msg) {
+    var el = $("toast");
+    el.textContent = msg;
+    el.classList.add("on");
+    clearTimeout(el._t);
+    el._t = setTimeout(function () { el.classList.remove("on"); }, 2200);
+  }
+  function setStatus(msg, mode, timing) {
+    var bar = $("statusBar");
+    bar.classList.toggle("busy", mode === "busy");
+    bar.classList.toggle("err", mode === "err");
+    $("statusMsg").textContent = msg;
+    $("statusTiming").textContent = timing || "";
+  }
 
-function escapeHtml(str) {
-  const d = document.createElement('div');
-  d.textContent = str || '';
-  return d.innerHTML;
-}
+  /* -------------------------------------------------- loading microcopy loop */
+  var microTimer = null, microStep = 0, microStart = 0;
+  function startMicrocopy(prefix) {
+    stopMicrocopy();
+    microStep = 0;
+    microStart = Date.now();
+    setStatus((prefix ? prefix + " \u00b7 " : "") + LOADING_LINES[0], "busy");
+    microTimer = setInterval(function () {
+      microStep = (microStep + 1) % LOADING_LINES.length;
+      setStatus(LOADING_LINES[microStep], "busy",
+        ((Date.now() - microStart) / 1000).toFixed(1) + "s");
+    }, 1400);
+  }
+  function stopMicrocopy() {
+    if (microTimer) { clearInterval(microTimer); microTimer = null; }
+  }
+
+  function setBusy(on) {
+    state.busy = on;
+    $("draftBtn").disabled = on;
+    document.querySelectorAll(".pill").forEach(function (p) { p.disabled = on; });
+  }
+
+  /* ---------------------------------------------------------------- splash */
+  function armSplash() {
+    var splash = $("splash");
+    var hide = function () {
+      if (!splash || splash.classList.contains("snap-off")) return;
+      splash.classList.add("snap-off");
+      setTimeout(function () { splash.classList.add("hidden"); }, 220);
+    };
+    setTimeout(hide, 600);
+    document.addEventListener("click", hide, { once: true });
+    document.addEventListener("keydown", hide, { once: true });
+  }
+
+  /* --------------------------------------------------------------- presets */
+  function loadPresets() {
+    fetch("/presets", { cache: "no-store" })
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function (doc) {
+        var list = (doc && doc.presets) ? doc.presets.filter(function (p) { return p && p.slug; }) : [];
+        state.presets = list.length ? list : FALLBACK_PRESETS.map(function (p) {
+          p.slug = slugify(p.address); p.verified = null; return p;
+        });
+        var ok = list.filter(function (p) { return p.verified; }).length;
+        $("footPresets").textContent = list.length
+          ? (ok + "/" + list.length + " VERIFIED" + (doc.build_seconds ? " \u00b7 " + doc.build_seconds + "s BUILD" : ""))
+          : "FALLBACK LIST (presets.json missing)";
+        renderPills();
+        var first = state.presets[0];
+        if (first) loadPreset(first, true);
+      })
+      .catch(function (err) {
+        state.presets = FALLBACK_PRESETS.map(function (p) { p.slug = slugify(p.address); return p; });
+        $("footPresets").textContent = "FALLBACK LIST (" + err.message + ")";
+        renderPills();
+        setStatus("presets.json unavailable \u2014 live mode only (" + err.message + ")", "err");
+      });
+  }
+
+  function renderPills() {
+    var bar = $("presetBar");
+    bar.innerHTML = "";
+    state.presets.forEach(function (p) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "pill" + (p.verified ? " ok" : "");
+      b.dataset.slug = p.slug;
+      b.dataset.address = p.address;
+      b.dataset.county = p.county_key || "auto";
+      b.title = p.address + "\n" + (p.parcel_id ? "PARCEL " + p.parcel_id : "no parcel id") +
+                (p.precision_denom ? "\nPRECISION 1:" + p.precision_denom : "");
+      b.innerHTML = '<span class="dot"></span>' + esc(p.label);
+      b.addEventListener("click", function () { loadPreset(p); });
+      bar.appendChild(b);
+    });
+  }
+
+  function markActive(slug) {
+    state.activeSlug = slug;
+    document.querySelectorAll(".pill").forEach(function (el) {
+      el.classList.toggle("active", el.dataset.slug === slug);
+    });
+  }
+
+  function loadPreset(p, silent) {
+    if (state.busy) return;
+    markActive(p.slug);
+    $("addressInput").value = p.address;
+    if (p.county_key) $("countySelect").value = p.county_key;
+    if (state.cache[p.slug]) {
+      renderBundle(state.cache[p.slug].bundle, state.cache[p.slug].files);
+      setStatus("CACHE HIT \u00b7 " + p.label.toUpperCase() + " \u00b7 pre-rendered bundle", "ok",
+        (state.cache[p.slug].bundle.elapsed_s ? state.cache[p.slug].bundle.elapsed_s + "s render" : ""));
+      $("engineStamp").textContent = "BUNDLE CACHED";
+      return;
+    }
+    if (!silent) startMicrocopy("CACHE-FIRST FETCH");
+    else setStatus("Loading pre-rendered flagship bundle...", "busy");
+    setBusy(true);
+    var t0 = Date.now();
+    fetch("/output/" + p.slug + "_bundle.json", { cache: "no-store" })
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status + " for " + p.slug); return r.json(); })
+      .then(function (bundle) {
+        state.cache[p.slug] = { bundle: bundle };
+        renderBundle(bundle, null);
+        stopMicrocopy();
+        setStatus("PRESET LOADED \u00b7 " + p.label.toUpperCase() + " \u00b7 " + (Date.now() - t0) + " ms",
+          "ok", (Date.now() - t0) + " ms");
+        $("engineStamp").textContent = "CACHE-FIRST \u00b7 VERIFIED";
+      })
+      .catch(function (err) {
+        stopMicrocopy();
+        setStatus("PRESET MISSING \u00b7 " + p.label.toUpperCase() + " \u00b7 " + err.message, "err");
+        toast("Bundle not pre-rendered. Run [LIVE ARCGIS RE-FETCH].");
+      })
+      .then(function () { setBusy(false); });
+  }
+
+  /* ------------------------------------------------------------ draft / live */
+  function draftPlat() {
+    if (state.busy) return;
+    var address = ($("addressInput").value || "").trim();
+    if (!address) { toast("ENTER AN ADDRESS"); $("addressInput").focus(); return; }
+    var county = $("countySelect").value || "auto";
+    var forceLive = $("liveToggle").checked;
+    markActive(null);
+    setBusy(true);
+    startMicrocopy(forceLive ? "LIVE ARCGIS RE-FETCH" : "DRAFT PLAT");
+    $("engineStamp").textContent = "ENGINE RUNNING";
+    var t0 = Date.now();
+    var ctrl = ("AbortController" in window) ? new AbortController() : null;
+    var killer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 120000);
+    fetch("/plat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ address: address, county: county, force_live: forceLive }),
+      signal: ctrl ? ctrl.signal : undefined
+    })
+      .then(function (r) {
+        return r.json().then(function (body) { return { ok: r.ok, status: r.status, body: body }; });
+      })
+      .then(function (res) {
+        clearTimeout(killer);
+        if (!res.ok) throw new Error((res.body && res.body.error) || ("HTTP " + res.status));
+        state.cache[res.body.slug] = { bundle: res.body };
+        renderBundle(res.body, null);
+        stopMicrocopy();
+        var secs = ((Date.now() - t0) / 1000).toFixed(1);
+        setStatus("DRAFT COMPLETE \u00b7 " + (res.body.jurisdiction || county).toUpperCase() +
+                  " \u00b7 " + secs + "s", "ok", secs + "s");
+        $("engineStamp").textContent = forceLive ? "LIVE \u00b7 ARCGIS REST" : "BUNDLE \u00b7 " + (res.body.cache_hit ? "CACHED" : "FRESH");
+        if (res.body.cache_hit) toast("CACHE HIT \u2014 EXISTING BUNDLE");
+      })
+      .catch(function (err) {
+        clearTimeout(killer);
+        stopMicrocopy();
+        var msg = (err && err.name === "AbortError") ? "live fetch timed out after 120s" : (err.message || String(err));
+        setStatus("DRAFT FAILED \u00b7 " + msg, "err");
+        $("engineStamp").textContent = "ENGINE ERROR";
+        toast("DRAFT FAILED \u2014 " + msg);
+      })
+      .then(function () { setBusy(false); });
+  }
+
+  /* ------------------------------------------------------------- rendering */
+  function pick(obj) {
+    for (var i = 1; i < arguments.length; i++) {
+      var path = arguments[i].split(".");
+      var cur = obj;
+      for (var j = 0; j < path.length && cur != null; j++) cur = cur[path[j]];
+      if (cur !== undefined && cur !== null && cur !== "") return cur;
+    }
+    return null;
+  }
+
+  function coursesOf(b) {
+    return pick(b, "plat.courses", "context.courses") || [];
+  }
+  function closureOf(b) {
+    return pick(b, "plat.closure", "context.closure") || {};
+  }
+
+  function precisionLabel(closure, courses) {
+    var ratio = closure.precision_ratio;
+    if (ratio && String(ratio).toLowerCase().indexOf("exact") >= 0) return "1:exact";
+    if (ratio && String(ratio).indexOf("1:") === 0) return String(ratio);
+    var perim = 0, sLat = 0, sDep = 0;
+    if (courses && courses.length) {
+      courses.forEach(function (c) {
+        var dx = Number(c.x2) - Number(c.x1), dy = Number(c.y2) - Number(c.y1);
+        sLat += dy; sDep += dx; perim += Math.sqrt(dx * dx + dy * dy);
+      });
+    } else {
+      perim = Number(closure.perimeter_ft) || 0;
+      sLat = Number(closure.sum_latitude_ft) || 0;
+      sDep = Number(closure.sum_departure_ft) || 0;
+    }
+    var mis = Math.sqrt(sLat * sLat + sDep * sDep);
+    if (!mis) return "1:exact";
+    if (!perim) return "1:\u2014";
+    return "1:" + Math.round(perim / mis).toLocaleString("en-US");
+  }
+
+  function renderBundle(b, files) {
+    state.bundle = b;
+    state.courseIndex = null;
+    var ctx = b.context || {};
+    var plat = b.plat || {};
+    var courses = coursesOf(b);
+    var closure = closureOf(b);
+
+    /* provenance */
+    var grade = txt(b.provenance_grade);
+    var recorded = /RECORDED PLAT/i.test(grade);
+    var badge = $("provBadge");
+    badge.textContent = recorded ? "RECORDED PLAT + MONUMENTS" : "COUNTY CADASTRAL / ASSESSOR ROLL";
+    badge.className = "prov-badge" + (recorded ? "" : " gis");
+    $("provGrade").textContent = grade;
+    $("provSource").textContent = txt(b.provenance_source);
+
+    /* field book data grid */
+    $("fbPlatNo").textContent = (ctx.recorded_plat_name || b.slug || "").toString().slice(0, 28) || "\u2014";
+    $("fbDate").textContent = new Date().toISOString().slice(0, 10);
+    $("fOwner").textContent = ctx.owner_name || "NOT RETURNED BY COUNTY ROLL";
+    $("fParcel").textContent = txt(ctx.parcel_id);
+    $("fBookPage").textContent = txt(ctx.rod_book_page);
+    var plss = [b.str_call || ctx.str_call, b.quarter_call || ctx.quarter_call].filter(Boolean).join(" \u00b7 ");
+    $("fPlss").textContent = plss || txt(ctx.legal_call);
+    $("fAcreage").textContent = txt(ctx.acreage_text || ctx.acreage);
+    $("fJurisdiction").textContent = txt(b.jurisdiction);
+    $("fCrs").textContent = txt(b.crs);
+    $("fBasis").textContent = txt(b.basis_of_bearing);
+
+    /* POB on the brass disk */
+    var pob = b.pob_state_plane || {};
+    $("diskPobN").textContent = "N: " + (pob.northing_y != null ? num(pob.northing_y, 2) : "\u2014");
+    $("diskPobE").textContent = "E: " + (pob.easting_x != null ? num(pob.easting_x, 2) : "\u2014");
+
+    renderTable(courses);
+    renderPencil(b, courses, closure);
+
+    /* legal */
+    var legal = plat.legal_description_text || b.legal_description_text || "";
+    $("legalText").textContent = legal || "No legal description in bundle.";
+
+    /* sheet meta */
+    $("metaPlat").textContent = txt(ctx.recorded_plat_name || b.slug);
+    $("metaParcel").textContent = txt(ctx.parcel_id);
+    $("metaSheet").textContent = (plat.sheet_inches ? plat.sheet_inches[0] + "\u2033\u00d7" + plat.sheet_inches[1] + "\u2033" : "30\u2033\u00d736\u2033");
+    $("metaScale").textContent = plat.scale_ft_per_inch ? "1\u2033=" + plat.scale_ft_per_inch + " FT" : "\u2014";
+    $("metaRender").textContent = (b.elapsed_s != null ? b.elapsed_s + "s" : "\u2014");
+    $("metaSource").textContent = (b.cache_hit ? "CACHE" : "LIVE") + " \u00b7 " + (b.county_key || "").toUpperCase();
+
+    /* downloads */
+    var web = b.web_files || {};
+    wireDownload("dlDxf", web.dxf, "DXF");
+    wireDownload("dlPdf", web.pdf, "PDF");
+    wireDownload("dlPng", web.png, "PNG");
+    wireDownload("dlCsv", web.csv, "CSV");
+    wireDownload("dlTxt", web.legal, "TXT");
+
+    /* sheet */
+    state.svgCache = {};
+    renderView();
+    $("courseCount").textContent = courses.length + " COURSE" + (courses.length === 1 ? "" : "S");
+  }
+
+  function wireDownload(id, href, label) {
+    var a = $(id);
+    if (!href) { a.setAttribute("aria-disabled", "true"); a.setAttribute("href", "#"); return; }
+    a.setAttribute("href", href);
+    a.setAttribute("aria-disabled", "false");
+    a.setAttribute("download", href.split("/").pop());
+    a.textContent = a.textContent.replace(/\s*\(unavailable\)$/, "");
+    if (!a.getAttribute("data-label")) a.setAttribute("data-label", label);
+  }
+
+  function renderTable(courses) {
+    var head = $("traverseHead");
+    var body = $("traverseBody");
+    var neMode = state.tableMode === "ne";
+    head.innerHTML = neMode
+      ? "<th>STA</th><th>BEARING</th><th>DIST (FT)</th><th>N (Y)</th><th>E (X)</th>"
+      : "<th>STA</th><th>BEARING</th><th>DIST (FT)</th><th>LAT (dN)</th><th>DEP (dE)</th>";
+    $("tableModeLabel").textContent = neMode ? "MODE: N (Y) / E (X)" : "MODE: LAT / DEP (dN, dE)";
+    $("tableToggle").textContent = neMode ? "TOGGLE \u2192 LAT / DEP" : "TOGGLE \u2192 N / E";
+
+    body.innerHTML = "";
+    if (!courses.length) {
+      var tr0 = document.createElement("tr");
+      tr0.innerHTML = '<td colspan="5" style="text-align:center;padding:10px;color:#4D452C">NO BOUNDARY COURSES IN BUNDLE</td>';
+      body.appendChild(tr0);
+      return;
+    }
+    courses.forEach(function (c, i) {
+      var dx = Number(c.x2) - Number(c.x1);
+      var dy = Number(c.y2) - Number(c.y1);
+      var dist = (c.distance_ft != null) ? Number(c.distance_ft) : (c.distance != null ? Number(c.distance) : Math.sqrt(dx * dx + dy * dy));
+      var tr = document.createElement("tr");
+      tr.dataset.index = i;
+      if (state.courseIndex === i) tr.classList.add("sel");
+      var bearing = c.bearing || "COURSE";
+      tr.innerHTML =
+        "<td>" + (i + 1) + "</td>" +
+        "<td>" + esc(bearing) + "</td>" +
+        "<td>" + num(dist, 2) + "</td>" +
+        (neMode
+          ? "<td>" + num(c.y2, 2) + "</td><td>" + num(c.x2, 2) + "</td>"
+          : "<td>" + (dy >= 0 ? "+" : "") + num(dy, 2) + "</td><td>" + (dx >= 0 ? "+" : "") + num(dx, 2) + "</td>");
+      tr.addEventListener("click", function () {
+        state.courseIndex = (state.courseIndex === i) ? null : i;
+        renderTable(courses);
+        if (state.view === "svg") { renderView(); }
+      });
+      body.appendChild(tr);
+    });
+  }
+
+  function renderPencil(b, courses, closure) {
+    var list = $("pencilNotes");
+    var items = [];
+    var perim = 0, sLat = 0, sDep = 0;
+    courses.forEach(function (c) {
+      var dx = Number(c.x2) - Number(c.x1), dy = Number(c.y2) - Number(c.y1);
+      sLat += dy; sDep += dx;
+      perim += Math.sqrt(dx * dx + dy * dy);
+    });
+    var mis = Math.sqrt(sLat * sLat + sDep * sDep);
+    var closureMis = Number(closure.linear_error_of_closure_ft);
+    if (isFinite(closureMis)) mis = closureMis;   /* engine closure block wins */
+    if (!isFinite(mis)) mis = 0;
+    var precision = precisionLabel(closure, courses);
+    var closes = closure.closes !== false && closure.ksls_1_10000_plus_0_10ft_ok !== false;
+    var pass = closes && (precision === "1:exact" || parseFloat(String(precision).split(":")[1]) >= 10000);
+    items.push({
+      cls: pass ? "" : "warn",
+      main: "CLOSURE MISCLOSURE: " + num(mis, 4) + " FT | PRECISION " + precision + " (" + (pass ? "PASS" : "FAIL") + ")",
+      sub: "PERIMETER " + num(perim || closure.perimeter_ft, 2) + " FT \u00b7 KSLS 1:10,000 + 0.10 FT" +
+           (closure.ksls_tolerance_ft != null ? " (TOL " + num(closure.ksls_tolerance_ft, 2) + " FT)" : "")
+    });
+
+    var passCount = b.audit_pass_count, total = b.audit_total_count;
+    var results = b.audit_results || [];
+    var fails = results.filter(function (r) { return r.status === "FAIL"; });
+    var unknowns = results.filter(function (r) { return r.status === "UNKNOWN"; });
+    if (passCount != null && total != null) {
+      var allPass = passCount === total;
+      var info = (b.audit_informational || [])[0];
+      items.push({
+        cls: allPass ? "" : "warn",
+        main: allPass
+          ? "SELF-AUDIT: " + total + "/" + total + " CHECKS PASSED"
+          : "SELF-AUDIT: " + passCount + "/" + total + " LOGGED CHECKS PASS" +
+            " <span class=\"flag\">REVIEW " + (fails.length + unknowns.length) + "</span>",
+        sub: allPass
+          ? "20 automated digital drawing standards \u2014 geometry, closure, panel furniture, "
+            + "dedication, corner ties and R/W all verified on the sheet."
+            + (info && info.status === "PASS" ? " " + (info.title || "") + "." : "")
+          : fails.length + " FAIL \u00b7 " + unknowns.length + " UNKNOWN. "
+            + (fails.length ? "E.g. " + fails.slice(0, 2).map(function (f) { return f.title; }).join("; ") : "")
+      });
+    }
+    var gaps = b.data_gaps || [];
+    if (gaps.length) {
+      items.push({
+        cls: "warn",
+        main: "DATA GAP \u00b7 " + gaps.length,
+        sub: gaps.join(" \u00b7 ") + " \u2014 left blank on the sheet rather than invented; "
+          + "obtain from the county roll / title commitment before filing."
+      });
+    }
+
+    var corners = (b.plat && b.plat.section_corners_found) || [];
+    if (corners.length) {
+      var c0 = corners[0];
+      var coord = c0.Coordinate || c0.coordinate || "";
+      var mon = c0.Monument_D || c0.Monument_Desc || c0.MonumentDesc || "";
+      items.push({
+        cls: "",
+        main: "SECTION CORNER TIE: " + esc(coord || "UNLABELED"),
+        sub: esc((c0.Type_ || "SECTION CORNER") + (mon ? " \u00b7 " + String(mon).slice(0, 78) : "")) +
+             (corners.length > 1 ? " \u00b7 +" + (corners.length - 1) + " MORE" : "")
+      });
+    } else {
+      items.push({
+        cls: "warn",
+        main: "NO SECTION CORNER RECORD PULLED",
+        sub: "Boundary rides the county GIS parcel fabric, not a monument record."
+      });
+    }
+
+    var monCount = (b.plat && b.plat.monument_markers_count) || 0;
+    items.push({
+      cls: monCount ? "" : "warn",
+      main: "MONUMENTS PLOTTED: " + monCount,
+      sub: ctxExists(b) ? ("BOUNDARY SOURCE: " + String(b.provenance_source || "").slice(0, 90)) : "Boundary source unrecorded."
+    });
+
+    list.innerHTML = items.map(function (it) {
+      return '<li class="' + it.cls + '">' + it.main + '<span class="sub">' + it.sub + "</span></li>";
+    }).join("");
+  }
+
+  function ctxExists(b) { return !!(b && b.provenance_source); }
+
+  /* --------------------------------------------------------------- views */
+  function renderView() {
+    var img = $("sheetImg");
+    var svgHost = $("svgHost");
+    var empty = $("viewerEmpty");
+    var b = state.bundle;
+    var web = (b && b.web_files) || {};
+
+    document.querySelectorAll(".view-tab").forEach(function (t) {
+      t.classList.toggle("active", t.dataset.view === state.view);
+    });
+
+    if (!b) {
+      img.classList.add("hidden");
+      svgHost.classList.add("hidden");
+      empty.classList.remove("hidden");
+      return;
+    }
+    empty.classList.add("hidden");
+
+    if (state.view === "svg") {
+      img.classList.add("hidden");
+      svgHost.classList.remove("hidden");
+      svgHost.innerHTML = "";
+      svgHost.appendChild(buildSvg(b));
+      return;
+    }
+    svgHost.classList.add("hidden");
+    img.classList.remove("hidden");
+    var src = (state.view === "zoom") ? (web.zoom_png || web.png) : (web.png || web.zoom_png);
+    if (src) {
+      img.src = src;
+      img.dataset.full = src;
+      img.alt = (state.view === "zoom" ? "Tract boundary zoom" : "Full 30x36 plat sheet") +
+                " \u2014 " + (b.address || "");
+    } else {
+      img.classList.add("hidden");
+      empty.classList.remove("hidden");
+      empty.textContent = "No raster sheet in this bundle.";
+    }
+  }
+
+  function buildSvg(b) {
+    var courses = coursesOf(b);
+    var NB = "http://www.w3.org/2000/svg";
+    var W = 900, H = 660, PAD = 46;
+    var svg = document.createElementNS(NB, "svg");
+    svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+    svg.setAttribute("width", W);
+    svg.setAttribute("height", H);
+    svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", "Interactive vector boundary with bearings and distances");
+
+    var frame = document.createElementNS(NB, "rect");
+    frame.setAttribute("x", 0); frame.setAttribute("y", 0);
+    frame.setAttribute("width", W); frame.setAttribute("height", H);
+    frame.setAttribute("class", "svg-frame");
+    svg.appendChild(frame);
+
+    /* graticule */
+    for (var gx = PAD; gx < W - PAD; gx += 48) {
+      var l = document.createElementNS(NB, "line");
+      l.setAttribute("x1", gx); l.setAttribute("y1", 0); l.setAttribute("x2", gx); l.setAttribute("y2", H);
+      l.setAttribute("class", "svg-grid"); svg.appendChild(l);
+    }
+    for (var gy = PAD; gy < H - PAD; gy += 48) {
+      var l2 = document.createElementNS(NB, "line");
+      l2.setAttribute("x1", 0); l2.setAttribute("y1", gy); l2.setAttribute("x2", W); l2.setAttribute("y2", gy);
+      l2.setAttribute("class", "svg-grid"); svg.appendChild(l2);
+    }
+
+    if (!courses.length) {
+      var t = document.createElementNS(NB, "text");
+      t.setAttribute("x", W / 2); t.setAttribute("y", H / 2);
+      t.setAttribute("text-anchor", "middle");
+      t.setAttribute("class", "course-label");
+      t.textContent = "NO BOUNDARY COURSES IN BUNDLE";
+      svg.appendChild(t);
+      return svg;
+    }
+
+    var xs = [], ys = [];
+    courses.forEach(function (c) {
+      xs.push(Number(c.x1), Number(c.x2));
+      ys.push(Number(c.y1), Number(c.y2));
+    });
+    var minX = Math.min.apply(null, xs), maxX = Math.max.apply(null, xs);
+    var minY = Math.min.apply(null, ys), maxY = Math.max.apply(null, ys);
+    var spanX = (maxX - minX) || 1, spanY = (maxY - minY) || 1;
+    var sx = (W - 2 * PAD) / spanX, sy = (H - 2 * PAD) / spanY;
+    var s = Math.min(sx, sy);
+    var offX = (W - spanX * s) / 2, offY = (H - spanY * s) / 2;
+    function px(x) { return offX + (Number(x) - minX) * s; }
+    function py(y) { return H - (offY + (Number(y) - minY) * s); }  /* north up */
+
+    /* parcel fill */
+    var d = courses.map(function (c, i) { return (i ? "L" : "M") + px(c.x1).toFixed(1) + " " + py(c.y1).toFixed(1); }).join(" ");
+    d += " L" + px(courses[courses.length - 1].x2).toFixed(1) + " " + py(courses[courses.length - 1].y2).toFixed(1) + " Z";
+    var poly = document.createElementNS(NB, "path");
+    poly.setAttribute("d", d);
+    poly.setAttribute("fill", "rgba(218,165,32,0.10)");
+    poly.setAttribute("stroke", "none");
+    svg.appendChild(poly);
+
+    /* course segments, clickable */
+    courses.forEach(function (c, i) {
+      var x1 = px(c.x1), y1 = py(c.y1), x2 = px(c.x2), y2 = py(c.y2);
+      var hit = document.createElementNS(NB, "line");
+      hit.setAttribute("x1", x1.toFixed(1)); hit.setAttribute("y1", y1.toFixed(1));
+      hit.setAttribute("x2", x2.toFixed(1)); hit.setAttribute("y2", y2.toFixed(1));
+      hit.setAttribute("class", "course-hit" + (state.courseIndex === i ? " sel" : ""));
+      hit.style.cursor = "pointer";
+      hit.style.strokeWidth = "8";
+      hit.style.stroke = "transparent";
+      var vis = document.createElementNS(NB, "line");
+      vis.setAttribute("x1", x1.toFixed(1)); vis.setAttribute("y1", y1.toFixed(1));
+      vis.setAttribute("x2", x2.toFixed(1)); vis.setAttribute("y2", y2.toFixed(1));
+      vis.setAttribute("class", "course-hit" + (state.courseIndex === i ? " sel" : ""));
+
+      var tip = document.createElementNS(NB, "title");
+      tip.textContent = "STA " + (i + 1) + " \u00b7 " + (c.bearing || "") + " \u00b7 " +
+        num(c.distance_ft != null ? c.distance_ft : c.distance, 2) + " FT";
+      hit.appendChild(tip);
+      hit.addEventListener("click", function () {
+        state.courseIndex = (state.courseIndex === i) ? null : i;
+        renderTable(courses);
+        renderView();
+      });
+      svg.appendChild(vis);
+      svg.appendChild(hit);
+
+      /* label along the course */
+      var mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+      var ang = Math.atan2(y2 - y1, x2 - x1) * 180 / Math.PI;
+      if (ang > 90) ang -= 180;
+      if (ang < -90) ang += 180;
+      var lx = mx + Math.cos((ang) * Math.PI / 180) * 0;
+      var label = document.createElementNS(NB, "text");
+      label.setAttribute("x", (mx).toFixed(1));
+      label.setAttribute("y", (my - 6).toFixed(1));
+      label.setAttribute("text-anchor", "middle");
+      label.setAttribute("transform", "rotate(" + ang.toFixed(1) + " " + mx.toFixed(1) + " " + (my - 6).toFixed(1) + ")");
+      label.setAttribute("class", "course-label");
+      label.textContent = (c.bearing || "COURSE");
+      svg.appendChild(label);
+
+      var dlabel = document.createElementNS(NB, "text");
+      dlabel.setAttribute("x", (mx).toFixed(1));
+      dlabel.setAttribute("y", (my + 10).toFixed(1));
+      dlabel.setAttribute("text-anchor", "middle");
+      dlabel.setAttribute("transform", "rotate(" + ang.toFixed(1) + " " + mx.toFixed(1) + " " + (my + 10).toFixed(1) + ")");
+      dlabel.setAttribute("class", "course-dist");
+      dlabel.textContent = num(c.distance_ft != null ? c.distance_ft : c.distance, 2) + "\u2032";
+      svg.appendChild(dlabel);
+    });
+
+    /* POB callout */
+    var first = courses[0];
+    var pobX = px(first.x1), pobY = py(first.y1);
+    var ring = document.createElementNS(NB, "circle");
+    ring.setAttribute("cx", pobX.toFixed(1)); ring.setAttribute("cy", pobY.toFixed(1));
+    ring.setAttribute("r", 9); ring.setAttribute("class", "pob-ring");
+    svg.appendChild(ring);
+    var dot = document.createElementNS(NB, "circle");
+    dot.setAttribute("cx", pobX.toFixed(1)); dot.setAttribute("cy", pobY.toFixed(1));
+    dot.setAttribute("r", 3.2); dot.setAttribute("class", "pob-mark");
+    svg.appendChild(dot);
+    var pl = document.createElementNS(NB, "text");
+    pl.setAttribute("x", (pobX + 14).toFixed(1));
+    pl.setAttribute("y", (pobY - 12).toFixed(1));
+    pl.setAttribute("class", "pob-label");
+    var pob = b.pob_state_plane || {};
+    pl.textContent = "POB \u00b7 N " + (pob.northing_y != null ? num(pob.northing_y, 2) : "\u2014") +
+                     " / E " + (pob.easting_x != null ? num(pob.easting_x, 2) : "\u2014");
+    svg.appendChild(pl);
+
+    /* north arrow */
+    var nx = W - 54, ny = 54;
+    var na = document.createElementNS(NB, "g");
+    na.innerHTML = '<path d="M ' + nx + ' ' + (ny - 22) + ' L ' + (nx + 8) + ' ' + (ny + 12) +
+                   ' L ' + nx + ' ' + (ny + 4) + ' L ' + (nx - 8) + ' ' + (ny + 12) + ' Z" fill="#2A2419"/>' +
+                   '<text x="' + nx + '" y="' + (ny + 26) + '" text-anchor="middle" class="course-label">N</text>';
+    svg.appendChild(na);
+
+    return svg;
+  }
+
+  /* ------------------------------------------------------------- lightbox */
+  var lb = { scale: 1, x: 0, y: 0, drag: false, sx: 0, sy: 0, ox: 0, oy: 0 };
+
+  function openLightbox(src, title) {
+    if (!src) return;
+    var box = $("lightbox"), img = $("lbImg");
+    img.src = src;
+    lb.scale = 1; lb.x = 0; lb.y = 0;
+    applyLb();
+    $("lbTitle").textContent = title || "PLAT SHEET";
+    box.classList.add("on");
+  }
+  function closeLightbox() { $("lightbox").classList.remove("on"); }
+  function applyLb() {
+    $("lbImg").style.transform = "translate(" + lb.x + "px," + lb.y + "px) scale(" + lb.scale + ")";
+  }
+
+  /* ---------------------------------------------------------------- wiring */
+  function wire() {
+    $("draftBtn").addEventListener("click", draftPlat);
+    $("addressInput").addEventListener("keydown", function (e) {
+      if (e.key === "Enter") draftPlat();
+    });
+    $("liveToggle").addEventListener("change", function () {
+      $("liveToggleLabel").classList.toggle("on", this.checked);
+      if (this.checked) toast("LIVE RE-FETCH ARMED \u2014 county REST, 3.5s+ per endpoint");
+    });
+    $("tableToggle").addEventListener("click", function () {
+      state.tableMode = (state.tableMode === "latdep") ? "ne" : "latdep";
+      renderTable(coursesOf(state.bundle || {}));
+      $("tableToggle").classList.toggle("on", state.tableMode === "ne");
+    });
+    document.querySelectorAll(".view-tab").forEach(function (tab) {
+      tab.addEventListener("click", function () {
+        state.view = tab.dataset.view;
+        renderView();
+      });
+    });
+    $("sheetImg").addEventListener("click", function () {
+      openLightbox(this.getAttribute("src"), "PLAT SHEET \u2014 " + (state.view === "zoom" ? "TRACT ZOOM" : "FULL SHEET"));
+    });
+    $("lbClose").addEventListener("click", closeLightbox);
+    $("lightbox").addEventListener("click", function (e) {
+      if (e.target === this) closeLightbox();
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape") closeLightbox();
+    });
+
+    var lbImg = $("lbImg");
+    lbImg.addEventListener("wheel", function (e) {
+      e.preventDefault();
+      lb.scale = Math.min(8, Math.max(0.4, lb.scale * (e.deltaY < 0 ? 1.12 : 0.89)));
+      applyLb();
+    }, { passive: false });
+    lbImg.addEventListener("pointerdown", function (e) {
+      lb.drag = true; lb.sx = e.clientX; lb.sy = e.clientY; lb.ox = lb.x; lb.oy = lb.y;
+      lbImg.classList.add("dragging");
+      lbImg.setPointerCapture(e.pointerId);
+    });
+    lbImg.addEventListener("pointermove", function (e) {
+      if (!lb.drag) return;
+      lb.x = lb.ox + (e.clientX - lb.sx);
+      lb.y = lb.oy + (e.clientY - lb.sy);
+      applyLb();
+    });
+    lbImg.addEventListener("pointerup", function () {
+      lb.drag = false; lbImg.classList.remove("dragging");
+    });
+    lbImg.addEventListener("dblclick", function () {
+      lb.scale = 1; lb.x = 0; lb.y = 0; applyLb();
+    });
+
+    $("copyLegal").addEventListener("click", function () {
+      var text = $("legalText").textContent || "";
+      var done = function () { toast("LEGAL DESCRIPTION COPIED"); };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done).catch(fallback);
+      } else { fallback(); }
+      function fallback() {
+        var ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed"; ta.style.opacity = "0";
+        document.body.appendChild(ta); ta.select();
+        try { document.execCommand("copy"); done(); } catch (e) { toast("COPY BLOCKED BY BROWSER"); }
+        document.body.removeChild(ta);
+      }
+    });
+  }
+
+  /* ------------------------------------------------------------------ boot */
+  armSplash();
+  wire();
+  loadPresets();
+})();
 </script>
 </body>
 </html>
