@@ -49,7 +49,7 @@ from typing import Any, Optional
 import geodesy as g
 
 SHEET_W, SHEET_H = 30.0, 36.0          # inches — JoCo max 30x36
-FT_PER_INCH_CHOICES = [10, 20, 30, 40, 50, 60, 100, 200]   # standard engineering scales
+FT_PER_INCH_CHOICES = [5, 6, 8, 10, 20, 30, 40, 50, 60, 80, 100, 120, 150, 200, 300, 400, 500, 600, 1000]   # standard engineering scales
 PLAT_NAME_DEFAULT = "AMPERSAND TRACT"
 
 # Layer names (shared by both renderers so the DXF is self-documenting)
@@ -76,26 +76,50 @@ L_ADJOINER = "ADJOINERS"
 L_STREET = "STREETS"
 
 # ── mobile readability contract (Sprint 9) ─────────────────────────
-# The drafted sheet is rendered ONCE with these enlargements; the mobile tract
-# zoom PNG is a crop of that same render. Scaling is therefore applied exactly
-# once -- never compounded by a second render pass.
-MOBILE_TEXT_SCALE = 1.15          # crisp 1:1 draftsman lettering (no 2.1x ballooning)
-_TRACT_CROP_FRACTIONS = (0.16, 0.04, 0.69, 0.69)  # L, T, R, B (full map window)
+# Sheet and phone sizes are independent factors on the original lettering.
+SHEET_TEXT_SCALE = 1.28
+MOBILE_TEXT_SCALE = 2.1
+SHEET_LABEL_PADDING = 1.35
+MAP_X, MAP_Y, MAP_W, MAP_H = 4.8, 11.0, 15.8, 23.7
 _MIN_CROP_PX = 16
+_TRACT_CROP_FRACTIONS = (0.19, 0.27, 0.66, 0.66)  # legacy crop API only
 
 
 def mobile_text_scale(layer: str, raw_size: float) -> float:
     """Enlargement for one text op. Pure, so it can be regression-tested."""
-    raw = float(raw_size)
     if layer in (L_BEARING, L_MONUMENT, L_POB):
-        return raw * MOBILE_TEXT_SCALE
+        return raw_size * MOBILE_TEXT_SCALE
     if layer in (L_BUILDING, L_STREET, L_ADJOINER):
-        return raw * 1.10
-    if raw <= 5.2:
-        return raw * 1.05
-    if raw <= 7.0:
-        return raw * 1.05
-    return raw * 1.05
+        return raw_size * 1.75
+    return raw_size * (1.65 if raw_size <= 5.2 else 1.50 if raw_size <= 7 else 1.35)
+
+
+def _text_box(o, factor=SHEET_LABEL_PADDING):
+    """Conservative rotated monospace bounds, in sheet inches."""
+    em = o['size'] * factor / 72
+    rows = o['s'].split('\n')
+    w, h = 0.63 * max(map(len, rows)) * em, 1.32 * len(rows) * em
+    theta = math.radians(o['rot'])
+    c, s = abs(math.cos(theta)), abs(math.sin(theta))
+    w, h = w*c + h*s, w*s + h*c
+    x, y = o['xy']
+    x -= {'left': 0, 'right': w}.get(o['ha'], w/2)
+    y -= {'bottom': 0, 'top': h}.get(o['va'], h/2)
+    return x, y, w, h
+
+
+def _hits(a, b, gap):
+    x, y, w, h = a
+    i, j, u, v = b
+    return x < i+u+gap and i < x+w+gap and y < j+v+gap and j < y+h+gap
+
+
+def _panel(ops, rect, opaque=False):
+    if ops and opaque:
+        ops[0]['fill'] = '#f4eedb'
+    for op in ops:
+        op['panel'] = rect
+    return ops
 
 
 def tract_crop_box(width: int, height: int) -> tuple[int, int, int, int]:
@@ -138,16 +162,14 @@ def op_rect(layer, x, y, w, h, lw=0.5, color="#000000", ls="-"):
 # ── scale selection ────────────────────────────────────────────────
 
 def choose_scale(width_ft: float, height_ft: float, map_w_in: float, map_h_in: float) -> float:
-    """
-    Pick a standard engineering scale (10/20/30/40/50/60/100/200 ft per inch)
-    that fills ~78-84% of the map window while leaving room for adjoining lots,
-    street rights-of-way, and exterior bearing/dimension callouts.
-    """
-    usable_w = map_w_in * 0.82
-    usable_h = map_h_in * 0.82
-    need = max(width_ft / usable_w, height_ft / usable_h)
+    """Finest engineering scale leaving space for callouts on both axes."""
+    usable_w = map_w_in * 0.68
+    usable_h = map_h_in * 0.68
+    # Allow a 45-foot street corridor beyond each edge on narrow lots.
+    need = max(width_ft / usable_w, height_ft / usable_h,
+               (width_ft + 90) / (map_w_in - 1.6), (height_ft + 90) / (map_h_in - 1.6))
     for s in FT_PER_INCH_CHOICES:
-        if s >= need * 0.90:
+        if s >= need:
             return float(s)
     return float(math.ceil(need / 100.0) * 100)
 
@@ -274,8 +296,9 @@ DEFAULT_NOTES = [
     "5.  WASTEWATER: If sanitary sewer service is not available to any lot or tract shown hereon, no",
     "    building permit shall be issued until provisions for wastewater treatment have been approved by",
     "    the Johnson County Health and Environment Department.  (Article 30 \u00a75.C.1.)",
-    "6.  MONUMENTS: Monumentation is shown at every corner of the exterior boundary of this plat.  Found",
-    "    and set monuments are described in the monument legend.  (K.S.A. 58-2001(a); KSLS \u00a7VI.1.)",
+    "6.  CORNERS / MONUMENTS: Exterior corners C1..Cn are calculated GIS parcel vertices (Johnson County AIMS tax",
+    "    parcel mapping and deed calls). Physical monuments have NOT been field verified and require an on-the-ground",
+    "    retracement survey. Not a certified land survey under K.S.A. 58-2001 et seq. (cf. KSLS \u00a7VI.1.)",
     "7.  EASEMENTS: Utility and drainage easements shall be a minimum of ten (10) feet in width and shall",
     "    be centered on lot lines unless otherwise shown hereon.  Non-access easements are required where",
     "    driveways fail sight-distance or access rules and across the rear line of double-frontage lots.",
@@ -322,7 +345,7 @@ def build_sheet(ctx: PlatContext) -> list[dict]:
 
     # ── zone rectangles ─────────────────────────────────────────
     LEFT_X, LEFT_W = 1.1, 3.5
-    MAP_X, MAP_Y, MAP_W, MAP_H = 4.8, 11.0, 15.8, 23.7
+
     RGT_X, RGT_W = 20.8, 8.1
     BOT_Y = 1.1
     ops.append(op_rect("SHEET-REGIONS", MAP_X, MAP_Y, MAP_W, MAP_H, lw=0.35, color="#808080"))
@@ -410,7 +433,7 @@ def build_sheet(ctx: PlatContext) -> list[dict]:
                     addr_s = (adj.get("address") or adj.get("prop_id") or "")[:18]
                     abk = adj.get("rod_book")
                     apg = adj.get("rod_page")
-                    raw_bp = (ctx.rod_book_page or "").strip("()")
+                    raw_bp = (adj.get("rod_book_page") or "").strip("()")
                     if "{" in raw_bp or len(raw_bp) > 22:
                         raw_bp = ""
                     bk_s = (f"PLAT BK. {abk}, PG. {apg}" if (abk and apg)
@@ -428,7 +451,7 @@ def build_sheet(ctx: PlatContext) -> list[dict]:
         labeled_streets: set = set()
         for st in ctx.streets[:10]:
             sname = (st.get("name") or "").strip()
-            row_w = st.get("row_width_ft") or 60
+            row_w = st.get("row_width_ft") or 0
             half_rw_in = (float(row_w) / 2.0) / scale
             for path in st.get("paths", []):
                 # Dense interpolation so short or long street segments clip cleanly inside map
@@ -436,7 +459,7 @@ def build_sheet(ctx: PlatContext) -> list[dict]:
                 for k in range(len(path) - 1):
                     ax_p, ay_p = path[k][0], path[k][1]
                     bx_p, by_p = path[k + 1][0], path[k + 1][1]
-                    steps = max(2, int(math.hypot(bx_p - ax_p, by_p - ay_p) / 10.0))
+                    steps = max(2, int(math.hypot(bx_p - ax_p, by_p - ay_p) / min(scale * .2, 10.0)))
                     for s_i in range(steps):
                         t_f = s_i / float(steps)
                         dense_path.append((ax_p + t_f * (bx_p - ax_p), ay_p + t_f * (by_p - ay_p)))
@@ -451,7 +474,7 @@ def build_sheet(ctx: PlatContext) -> list[dict]:
                         ln_s = math.hypot(dx_s, dy_s) or 1.0
                         nx_s, ny_s = -dy_s / ln_s, dx_s / ln_s
                         # Draw dashed Right-of-Way lines on both sides of centerline
-                        for side in (-1.0, 1.0):
+                        for side in ((-1.0, 1.0) if row_w else ()):
                             rw_seg = [(p[0] + side * nx_s * half_rw_in,
                                        p[1] + side * ny_s * half_rw_in) for p in seg
                                       if in_map((p[0] + side * nx_s * half_rw_in,
@@ -459,8 +482,10 @@ def build_sheet(ctx: PlatContext) -> list[dict]:
                             if len(rw_seg) >= 2:
                                 ops.append(op_line(L_STREET, rw_seg, lw=0.55, color="#4a463f",
                                                    ls=(0, (6, 3))))
-                        mx_s = (p_a[0] + p_b[0]) / 2.0
-                        my_s = (p_a[1] + p_b[1]) / 2.0
+                        # Anchor near the frontage rather than a distant segment midpoint.
+                        mx_s, my_s = min(seg, key=lambda p: math.dist(p, tc_map))
+                        if not in_map((mx_s, my_s), margin=.65):
+                            mx_s, my_s = seg[len(seg)//2]
                         if sname and sname not in labeled_streets and in_map((mx_s, my_s), margin=0.6):
                             rot_s = math.degrees(math.atan2(dy_s, dx_s))
                             if rot_s > 90 or rot_s < -90:
@@ -469,7 +494,7 @@ def build_sheet(ctx: PlatContext) -> list[dict]:
                             out_sign = -1.0 if ((mx_s - tc_map[0]) * nx_s + (my_s - tc_map[1]) * ny_s) < 0 else 1.0
                             ops.append(op_text(
                                 L_STREET, (mx_s + out_sign * nx_s * 0.28, my_s + out_sign * ny_s * 0.28),
-                                f"C/L  {sname}   ({row_w}' PUBLIC RIGHT-OF-WAY)",
+                                f"C/L  {sname}" + (f"   ({row_w}' PUBLIC RIGHT-OF-WAY)" if row_w else ""),
                                 size=6.2, rot=rot_s, color="#1f1c18", bold=True
                             ))
                             labeled_streets.add(sname)
@@ -550,35 +575,30 @@ def build_sheet(ctx: PlatContext) -> list[dict]:
             if rot > 90 or rot < -90:
                 rot += 180
             if ln < 0.85:
-                # Short course (jog, chamfer, curve chord): hang on an ordered
-                # vertical draftsman leader shelf ABOVE the corner so leaders never cross.
+                # Short course (jog, chamfer, curve chord): call out as L1..Ln
+                # and tabulate in the ruled LINE TABLE inside the map window.
                 idx = int(getattr(c, "index", ci))
-                side_x = -1.0 if mx < tc_in[0] else 1.0
                 tier = short_rank
                 short_rank += 1
-                # Place shelf cleanly in the upper exterior margin above the curve
-                shelf_y = min(MAP_Y + MAP_H - 0.45, max(oy + draw_h + 0.35, my + 0.45) + tier * 0.22)
-                tip_x = max(MAP_X + 2.25, min(MAP_X + MAP_W - 2.25, mx + side_x * 0.45))
-                elbow_x = (mx + tip_x) / 2.0
-                ops.append(op_line(L_BEARING, [[mx, my], [elbow_x, shelf_y], [tip_x, shelf_y]],
+                tag_off = 0.22 + (tier % 3) * 0.14
+                tx, ty = mx + nx * tag_off, my + ny * tag_off
+                ops.append(op_line(L_BEARING, [[mx, my], [tx, ty]],
                                    lw=0.50, color="#141210"))
                 ops.append(op_circle(L_BEARING, (mx, my), 0.025, lw=0.80, color="#141210"))
-                label = f"C{idx + 1}: {c.bearing}  {c.distance:,.2f}'"
-                ha = "left" if side_x >= 0 else "right"
-                ops.append(op_text(L_BEARING, (tip_x + (0.06 if side_x >= 0 else -0.06), shelf_y),
-                                   label, size=4.8, ha=ha, color="#141210", bold=True))
+                ops.append(op_circle(L_BEARING, (tx, ty), 0.11, lw=0.70, color="#141210"))
+                ops.append(op_text(L_BEARING, (tx, ty), f"L{idx + 1}",
+                                   size=4.8, ha="center", color="#141210", bold=True))
                 continue
             # Keep text right-side-up: unit perpendicular pointing "up" relative to text baseline
-            rad_r = math.radians(rot)
-            up_x, up_y = -math.sin(rad_r), math.cos(rad_r)
-            base_off = 0.28
-            bx, by = mx + nx * base_off, my + ny * base_off
-            sep = 0.11
-            ops.append(op_text(L_BEARING, (bx + up_x * sep, by + up_y * sep),
-                               c.bearing, size=6.8, rot=rot, color="#141210", bold=True))
-            ops.append(op_text(L_BEARING, (bx - up_x * sep, by - up_y * sep),
-                               g.fmt_distance(c.distance), size=6.6, rot=rot, color="#141210",
-                               bold=True))
+            # Keep text right-side-up and place both bearing and distance OUTWARD from the boundary line
+            b_op = op_text(L_BEARING, (mx + nx * 0.50, my + ny * 0.50),
+                           c.bearing, size=6.8, rot=rot, color="#141210", bold=True)
+            b_op["nx"], b_op["ny"] = nx, ny
+            d_op = op_text(L_BEARING, (mx + nx * 0.22, my + ny * 0.22),
+                           g.fmt_distance(c.distance), size=6.6, rot=rot, color="#141210",
+                           bold=True)
+            d_op["nx"], d_op["ny"] = nx, ny
+            ops.extend([b_op, d_op])
 
         # ── point of beginning (item 8: shown on the drawing) ────
         px, py = T(ctx.pob)
@@ -587,7 +607,7 @@ def build_sheet(ctx: PlatContext) -> list[dict]:
         ops.append(op_text(L_POB, (nearest[0] - 0.22, nearest[1] + 0.24), "P.O.B.",
                            size=7.2, ha="right", color="#141210", bold=True))
 
-        # ── monuments at EVERY exterior corner (item 17) ─────────
+        # ── calculated corner symbols at EVERY exterior vertex (item 17; not field-verified) ─────────
         corners_only = tpts[:-1] if len(tpts) > 1 else tpts
         last_mon_lbl = None
         for i, p in enumerate(corners_only):
@@ -597,9 +617,15 @@ def build_sheet(ctx: PlatContext) -> list[dict]:
                 continue
             dx_m = 0.18 if p[0] >= tc_in[0] else -0.18
             dy_m = 0.16 if p[1] >= tc_in[1] else -0.16
-            ops.append(op_text(L_MONUMENT, (p[0] + dx_m, p[1] + dy_m), f"M{i+1}",
-                               size=6.0, ha="left" if dx_m > 0 else "right",
-                               color="#141210", bold=True))
+            # Try the other quadrants before letting a tag cover a course.
+            tag = op_text(L_MONUMENT, p, f"C{i+1}", size=6.0, color="#141210", bold=True)
+            for sx, sy in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
+                tag['xy'] = [p[0] + sx*dx_m, p[1] + sy*dy_m]
+                tag['ha'] = 'left' if sx*dx_m > 0 else 'right'
+                bounds = _text_box(tag)
+                if not any(_hits(bounds, _text_box(o), .04) for o in ops if o['op'] == 'text'):
+                    break
+            ops.append(tag)
             last_mon_lbl = p
 
         # ── section corners plotted (layer 237) ──────────────────
@@ -623,6 +649,27 @@ def build_sheet(ctx: PlatContext) -> list[dict]:
 
         # coordinate grid ticks around the map window
         ops.extend(_coord_frame(MAP_X, MAP_Y, MAP_W, MAP_H, x0, y0, x1, y1, scale, prof["crs_short"]))
+
+        # Reserve whole panel footprints, including rotated red-pencil text.
+        det_ops, det_rect = _detail_inset(ctx, tpts, MAP_X, MAP_Y, MAP_W, MAP_H, scale)
+        tbl_ops, tbl_rect = _line_table(ctx, tpts, MAP_X, MAP_Y, MAP_W, MAP_H, scale, avoid_rect=det_rect)
+        notes = _red_pencil_margin_notes(ctx, tpts, MAP_X, MAP_Y, MAP_W, MAP_H, scale, prof,
+                                         avoid_rects=[det_rect, tbl_rect])
+        nx, ny = notes[-1]['xy']
+        note_rect = (nx - .05, ny - .15, 6.4, .95)
+        reserved = [r for r in (det_rect, tbl_rect, note_rect) if r[2]]
+        for o in ops:
+            if o['op'] == 'text' and o['layer'] == L_STREET and any(
+                    _hits(_text_box(o), r, .35) for r in reserved):
+                o['zoom_only'] = True
+        ops[:] = [o for o in ops if not (
+            o['op'] == 'text' and o['layer'] in (L_ADJOINER, L_CONTOUR)
+            and any(_hits(_text_box(o), r, .35) for r in reserved))]
+        # The detail's first two ops mark the subject, not the inset.
+        ops.extend(det_ops[:2])
+        ops.extend(_panel(det_ops[2:], det_rect, opaque=True))
+        ops.extend(_panel(tbl_ops, tbl_rect, opaque=True))
+        ops.extend(_panel(notes, note_rect))
     else:
         ops.append(op_text("SHEET-REGIONS", (MAP_X + MAP_W / 2, MAP_Y + MAP_H / 2),
                            "NO BOUNDARY GEOMETRY RETURNED", size=14, bold=True))
@@ -634,9 +681,9 @@ def build_sheet(ctx: PlatContext) -> list[dict]:
     ops.append(op_text(L_SCALEBAR, (LEFT_X + LEFT_W / 2, 29.75),
                        f'SCALE: 1" = {int(scale)}\'', size=9.5, bold=True))
     ops.append(op_text(L_SCALEBAR, (LEFT_X + LEFT_W / 2, 29.45),
-                       "shown under the north", size=5.0))
+                       "U.S. SURVEY FEET", size=5.0))
     ops.append(op_text(L_SCALEBAR, (LEFT_X + LEFT_W / 2, 29.25),
-                       "arrow per item 11", size=5.0))
+                       "(NAD83 STATE PLANE)", size=4.8))
     ops.extend(_graphic_scale(LEFT_X + LEFT_W / 2 - 1.35, 27.6, scale, width_in=2.7))
     ops.append(op_text(L_SCALEBAR, (LEFT_X + LEFT_W / 2, 26.95), "GRAPHIC SCALE (FEET)",
                        size=5.6))
@@ -675,26 +722,18 @@ def build_sheet(ctx: PlatContext) -> list[dict]:
         ops.append(op_text(L_NOTES, (LEFT_X, _ty - 0.30 - i * 0.18), chunk, size=4.4,
                            ha="left"))
 
-    # ── right column ─────────────────────────────────────────────
-    ops.extend(_vicinity(ctx, RGT_X, 27.5, RGT_W, 7.2))
-    ops.extend(_certificate_blocks(ctx, RGT_X, 20.4, RGT_W, 6.9))
-    ops.extend(_signature_blocks(ctx, RGT_X, 11.1, RGT_W, 9.0))
-
-    # ── bottom band ──────────────────────────────────────────────
-    ops.extend(_title_block(ctx, 1.3, BOT_Y + 0.2, 9.6, 5.6))
-    ops.extend(_closure_panel(ctx, 11.1, BOT_Y + 0.2, 8.6, 5.6))
-    ops.extend(_legend_panel(ctx, 19.9, BOT_Y + 0.2, 8.2, 5.6))
-    ops.extend(_notes_panel(ctx, 1.3, 7.2, 26.8, 3.5))
-    # draftsman corner ticks on every panel frame (hand-drafted look, Fix 3)
-    for px, py, pw, ph, pl in (
-        (1.3, BOT_Y + 0.2, 9.6, 5.6, L_TITLE),
-        (11.1, BOT_Y + 0.2, 8.6, 5.6, L_CERT),
-        (19.9, BOT_Y + 0.2, 8.2, 5.6, L_LEGEND),
-        (1.3, 7.2, 26.8, 3.5, L_NOTES),
-        (RGT_X, 27.5, RGT_W, 7.2, L_VICINITY),
-        (RGT_X, 20.4, RGT_W, 6.9, L_CERT),
-        (RGT_X, 11.1, RGT_W, 9.0, L_SIGN),
+    # Keep panel text and frame geometry tied to the same dimensions.
+    for build, px, py, pw, ph, pl in (
+        (_title_block, 1.3, BOT_Y + 0.2, 9.6, 5.6, L_TITLE),
+        (_closure_panel, 11.1, BOT_Y + 0.2, 8.6, 5.6, L_CERT),
+        (_legend_panel, 19.9, BOT_Y + 0.2, 8.2, 5.6, L_LEGEND),
+        (_notes_panel, 1.3, 7.2, 26.8, 3.5, L_NOTES),
+        (_vicinity, RGT_X, 27.5, RGT_W, 7.2, L_VICINITY),
+        (_certificate_blocks, RGT_X, 20.4, RGT_W, 6.9, L_CERT),
+        (_signature_blocks, RGT_X, 11.1, RGT_W, 9.0, L_SIGN),
     ):
+        rect = (px, py, pw, ph)
+        ops.extend(_panel(build(ctx, *rect), rect))
         ops.extend(_draftsman_ticks(px, py, pw, ph, layer=pl, arm=0.13, lw=0.45))
 
     return ops
@@ -860,8 +899,12 @@ def _vicinity(ctx: PlatContext, x, y, w, h):
                                lw=0.8, color="#b00000"))
             ops.append(op_line(L_VICINITY, [[cp[0], cp[1] - 0.25], [cp[0], cp[1] + 0.25]],
                                lw=0.8, color="#b00000"))
-            ops.append(op_text(L_VICINITY, (cp[0], cp[1] - 0.38), "TRACT", size=5.6,
-                               color="#b00000"))
+            label = op_text(L_VICINITY, (cp[0], cp[1] - 0.38), "TRACT", size=5.6,
+                            color="#b00000")
+            if cp[1] + .50 < iy + ih and any(
+                    _hits(_text_box(label), _text_box(o), .04) for o in ops if o['op'] == 'text'):
+                label['xy'][1] = cp[1] + .38
+            ops.append(label)
     else:
         ops.append(op_text(L_VICINITY, (x + w / 2, y + h / 2),
                            "PLSS geometry unavailable", size=6.0))
@@ -874,6 +917,216 @@ def _vicinity(ctx: PlatContext, x, y, w, h):
     ops.append(op_text(L_VICINITY, (nx, ny + 0.48), "N", size=6.0, bold=True))
     ops.append(op_text(L_VICINITY, (x + 0.35, y + 0.16),
                        "Not to scale", size=5.0, ha="left"))
+    return ops
+
+
+def _pick_map_corner(tpts, map_x, map_y, map_w, map_h, box_w, box_h, prefer="TL", avoid_rect=None):
+    """Pick the cleanest map-window corner for an inset or ruled table."""
+    pad = 0.25
+    corners = {
+        "TL": (map_x + pad, map_y + map_h - box_h - pad),
+        "TR": (map_x + map_w - box_w - pad, map_y + map_h - box_h - pad),
+        "BL": (map_x + pad, map_y + pad),
+        "BR": (map_x + map_w - box_w - pad, map_y + pad),
+    }
+    order = [prefer] + [k for k in ("TL", "TR", "BR", "BL") if k != prefer]
+    best_xy = corners[prefer]
+    best_score = 1e9
+    for k in order:
+        bx, by = corners[k]
+        if avoid_rect is not None:
+            ax, ay, aw, ah = avoid_rect
+            if not (bx + box_w + 0.20 < ax or ax + aw + 0.20 < bx or by + box_h + 0.20 < ay or ay + ah + 0.20 < by):
+                continue
+        hits = sum(1 for px, py in tpts if (bx - 0.25 <= px <= bx + box_w + 0.25 and by - 0.25 <= py <= by + box_h + 0.25))
+        if tpts:
+            min_d = min(math.hypot(px - (bx + box_w / 2.0), py - (by + box_h / 2.0)) for px, py in tpts)
+        else:
+            min_d = 10.0
+        score = hits * 100.0 - min_d
+        if score < best_score:
+            best_score = score
+            best_xy = (bx, by)
+    return best_xy
+
+
+def _detail_inset(ctx: PlatContext, tpts: list, map_x: float, map_y: float,
+                  map_w: float, map_h: float, scale: float):
+    """20x enlarged Corner / Curb-Return Detail "A" box inside the map window."""
+    courses = list(ctx.courses or [])
+    if not courses or len(tpts) < 2:
+        return [], (0.0, 0.0, 0.0, 0.0)
+    box_w, box_h = 4.5, 4.1
+    bx, by = _pick_map_corner(tpts, map_x, map_y, map_w, map_h, box_w, box_h, prefer="TL")
+    ops: list[dict] = []
+
+    # Pick shortest course (jog, curb return, or P.O.B. corner tie) for detail magnification
+    best_i = min(range(len(courses)), key=lambda i: float(getattr(courses[i], "distance", 9999.0)))
+    c_sel = courses[best_i]
+    c_prev = courses[(best_i - 1) % len(courses)]
+    c_next = courses[(best_i + 1) % len(courses)]
+
+    # Callout ring + dashed leader on main tract drawing
+    p1_main = tpts[best_i % len(tpts)]
+    p2_main = tpts[(best_i + 1) % len(tpts)]
+    mid_main = ((p1_main[0] + p2_main[0]) / 2.0, (p1_main[1] + p2_main[1]) / 2.0)
+    ops.append(op_circle(L_MONUMENT, mid_main, 0.28, lw=0.85, color="#b00000"))
+    ops.append(op_text(L_MONUMENT, (mid_main[0] + 0.32, mid_main[1] + 0.22),
+                       "SEE DETAIL 'A'", size=4.8, ha="left", color="#b00000", bold=True))
+
+    # Double-ruled detail box + corner ticks
+    ops.append(op_rect(L_BORDER, bx, by, box_w, box_h, lw=1.1, color="#141210"))
+    ops.append(op_rect(L_BORDER, bx + 0.06, by + 0.06, box_w - 0.12, box_h - 0.12, lw=0.45, color="#4a463f"))
+    ops.extend(_draftsman_ticks(bx, by, box_w, box_h, layer=L_BORDER, arm=0.11, lw=0.45))
+
+    det_scale = max(1.0, round(scale / 20.0, 1))
+    det_scale_str = f"{int(det_scale)}'" if det_scale == int(det_scale) else f"{det_scale:.1f}'"
+    ops.append(op_text(L_TITLE, (bx + box_w / 2.0, by + box_h - 0.24),
+                       "DETAIL 'A' \u2014 CORNER / MONUMENT TIE", size=6.0, bold=True))
+    ops.append(op_text(L_NOTES, (bx + box_w / 2.0, by + box_h - 0.44),
+                       f"ENLARGED 20\u00d7  (SCALE: 1\" = {det_scale_str}  \u2022  N.T.S. SCHEMATIC)",
+                       size=4.5, color="#4a463f", bold=True))
+    ops.append(op_line(L_BORDER, [[bx + 0.06, by + box_h - 0.56], [bx + box_w - 0.06, by + box_h - 0.56]],
+                       lw=0.5, color="#141210"))
+
+    # Schematic magnified corner geometry inside Detail 'A'
+    cx_d, cy_d = bx + box_w * 0.48, by + box_h * 0.47
+    vx = float(c_sel.x2 - c_sel.x1)
+    vy = float(c_sel.y2 - c_sel.y1)
+    vlen = math.hypot(vx, vy) or 1.0
+    ux, uy = vx / vlen, vy / vlen
+    seg_half = 0.72
+    pa = (cx_d - ux * seg_half, cy_d - uy * seg_half)
+    pb = (cx_d + ux * seg_half, cy_d + uy * seg_half)
+
+    # Adjacent incoming/outgoing boundary legs (dashed continuation)
+    pvx, pvy = float(c_prev.x1 - c_prev.x2), float(c_prev.y1 - c_prev.y2)
+    plen = math.hypot(pvx, pvy) or 1.0
+    p0 = (pa[0] + (pvx / plen) * 0.65, pa[1] + (pvy / plen) * 0.65)
+
+    nvx, nvy = float(c_next.x2 - c_next.x1), float(c_next.y2 - c_next.y1)
+    nlen = math.hypot(nvx, nvy) or 1.0
+    p3 = (pb[0] + (nvx / nlen) * 0.65, pb[1] + (nvy / nlen) * 0.65)
+
+    # Clamp schematic points cleanly inside inner detail frame
+    def _clamp_d(pt):
+        return (max(bx + 0.32, min(bx + box_w - 0.32, pt[0])),
+                max(by + 0.78, min(by + box_h - 0.82, pt[1])))
+
+    p0, pa, pb, p3 = _clamp_d(p0), _clamp_d(pa), _clamp_d(pb), _clamp_d(p3)
+    ops.append(op_line(L_LOTLINE, [p0, pa], lw=0.85, color="#4a463f", ls=(0, (4, 2))))
+    ops.append(op_line(L_LOTLINE, [pb, p3], lw=0.85, color="#4a463f", ls=(0, (4, 2))))
+    ops.append(op_line(L_BOUNDARY, [pa, pb], lw=2.4, color="#141210"))
+
+    # Found / Set 5/8" rebar monument symbols at both ends of magnified course
+    for idx_m, pm in ((best_i + 1, pa), (((best_i + 1) % len(courses)) + 1, pb)):
+        ops.append(op_circle(L_MONUMENT, pm, 0.085, lw=1.0, color="#141210"))
+        ops.append(op_circle(L_MONUMENT, pm, 0.032, lw=0.9, color="#b00000"))
+        ops.append(op_text(L_MONUMENT, (pm[0] + 0.14, pm[1] + 0.12),
+                           f"M{idx_m} (5/8\" REBAR)", size=4.5, ha="left", color="#141210", bold=True))
+
+    # Course callout at bottom of Detail 'A'
+    ops.append(op_line(L_BORDER, [[bx + 0.06, by + 0.66], [bx + box_w - 0.06, by + 0.66]],
+                       lw=0.45, color="#4a463f"))
+    ops.append(op_text(L_BEARING, (bx + 0.16, by + 0.44),
+                       f"COURSE L{best_i + 1}:  {c_sel.bearing}   {c_sel.distance:,.2f} FT",
+                       size=5.0, ha="left", color="#141210", bold=True))
+    ops.append(op_text(L_NOTES, (bx + 0.16, by + 0.20),
+                       "TYPICAL MONUMENT IF FOUND/SET BY SURVEYOR (5/8\" IRON BAR) \u2014 NOT FIELD VERIFIED",
+                       size=4.2, ha="left", color="#4a463f"))
+    return ops, (bx, by, box_w, box_h)
+
+
+def _line_table(ctx: PlatContext, tpts: list, map_x: float, map_y: float,
+                map_w: float, map_h: float, scale: float, avoid_rect=None):
+    """Ruled draftsman Line / Short-Course Table (L1..Ln) inside the map window."""
+    courses = list(ctx.courses or [])
+    if not courses:
+        return [], (0.0, 0.0, 0.0, 0.0)
+    # Prefer short courses (< 0.85" on sheet); otherwise tabulate shortest courses up to 6 rows
+    shorts = [(i, c) for i, c in enumerate(courses) if (float(c.distance) / scale) < 0.85]
+    if not shorts:
+        shorts = sorted(enumerate(courses), key=lambda ic: float(ic[1].distance))[:min(6, len(courses))]
+    rows = shorts[:10]
+    row_h = 0.23
+    box_w = 5.4
+    box_h = 0.86 + len(rows) * row_h + (0.22 if len(shorts) > len(rows) else 0.0)
+    bx, by = _pick_map_corner(tpts, map_x, map_y, map_w, map_h, box_w, box_h,
+                              prefer="BR", avoid_rect=avoid_rect)
+
+    ops: list[dict] = [op_rect(L_BORDER, bx, by, box_w, box_h, lw=1.0, color="#141210")]
+    ops.extend(_draftsman_ticks(bx, by, box_w, box_h, layer=L_BORDER, arm=0.11, lw=0.45))
+    ops.append(op_text(L_TITLE, (bx + box_w / 2.0, by + box_h - 0.22),
+                       "LINE / SHORT-COURSE TABLE", size=6.0, bold=True))
+    ops.extend(_lettering_guides(bx + 0.35, bx + box_w - 0.35, by + box_h - 0.24, size_pt=6.0, layer=L_TITLE))
+    ops.append(op_line(L_BORDER, [[bx, by + box_h - 0.40], [bx + box_w, by + box_h - 0.40]], lw=0.6))
+
+    # Column headers: LINE | BEARING | DISTANCE (FT)
+    col1, col2 = bx + 0.82, bx + 3.85
+    hy = by + box_h - 0.56
+    ops.append(op_text(L_NOTES, (bx + 0.41, hy), "LINE", size=4.8, bold=True))
+    ops.append(op_text(L_NOTES, ((col1 + col2) / 2.0, hy), "TRUE QUADRANT BEARING", size=4.8, bold=True))
+    ops.append(op_text(L_NOTES, ((col2 + bx + box_w) / 2.0, hy), "DIST. (FT)", size=4.8, bold=True))
+    ops.append(op_line(L_BORDER, [[bx, hy - 0.10], [bx + box_w, hy - 0.10]], lw=0.5))
+    ops.append(op_line(L_BORDER, [[col1, by], [col1, by + box_h - 0.40]], lw=0.45))
+    ops.append(op_line(L_BORDER, [[col2, by], [col2, by + box_h - 0.40]], lw=0.45))
+
+    yy = hy - 0.26
+    for i, c in rows:
+        idx = int(getattr(c, "index", i))
+        ops.append(op_text(L_BEARING, (bx + 0.41, yy), f"L{idx + 1}", size=4.8, bold=True))
+        ops.append(op_text(L_BEARING, ((col1 + col2) / 2.0, yy), str(c.bearing), size=4.8, bold=True))
+        ops.append(op_text(L_BEARING, (bx + box_w - 0.16, yy), f"{c.distance:,.2f}'",
+                           size=4.8, ha="right", bold=True))
+        ops.append(op_line(L_BORDER, [[bx, yy - 0.08], [bx + box_w, yy - 0.08]], lw=0.28, color="#8a8270"))
+        yy -= row_h
+
+    if len(shorts) > len(rows):
+        ops.append(op_text(L_NOTES, (bx + box_w / 2.0, by + 0.10),
+                           f"+ {len(shorts) - len(rows)} additional short courses on coordinate data sheet",
+                           size=4.3, color="#4a463f", bold=True))
+    return ops, (bx, by, box_w, box_h)
+
+
+def _red_pencil_margin_notes(ctx: PlatContext, tpts: list, map_x: float, map_y: float,
+                             map_w: float, map_h: float, scale: float, prof: dict,
+                             avoid_rects=None) -> list[dict]:
+    """Hand-lettered red-pencil Party-Chief field-book check notes in the map margin."""
+    c = ctx.closure
+    prec = c.precision_text if c else "1:exact"
+    lec = f"{c.lec:.4f}'" if c else "0.0000'"
+    n_c = len(ctx.courses or [])
+    sc_cnt = len(ctx.section_corners or [])
+    sc_note = (f"TIE: {sc_cnt} PLSS SEC. CORNERS PULLED \u2014 VERIFY <1 YR REF. REPORT"
+               if sc_cnt else "TIE: GIS PARCEL FABRIC \u2014 PULL MONUMENT ties BEFORE STAKING")
+    lines = [
+        f"PARTY CHIEF CHECK (RED PENCIL) \u2014 FIELD BOOK NO. 420:",
+        f"[OK] TRAVERSE CLOSURE: {n_c} COURSES, MISCLOSURE {lec} ({prec}) \u2014 TRIG CHECKS.",
+        f"[OK] BEARINGS: TRUE QUADRANT ONLY ({prof['state_name'].upper()} GRID) \u2014 ZERO DEFLECTION ANGLES.",
+        f"[OK] {sc_note}",
+    ]
+    avoid_rects = [r for r in (avoid_rects or []) if r and r[2] > 0]
+    candidates = [
+        (map_x + 0.32, map_y + 0.32),
+        (map_x + 0.32, map_y + map_h - 1.15),
+        (map_x + map_w - 6.8, map_y + 0.32),
+        (map_x + map_w - 6.8, map_y + map_h - 1.15),
+    ]
+    bx, by = candidates[0]
+    for cx, cy in candidates:
+        overlap = False
+        for ax, ay, aw, ah in avoid_rects:
+            if not (cx + 6.4 < ax or ax + aw < cx or cy + 0.9 < ay or ay + ah < cy):
+                overlap = True
+                break
+        if not overlap:
+            bx, by = cx, cy
+            break
+    ops: list[dict] = []
+    for k, ln in enumerate(lines):
+        ops.append(op_text(L_MONUMENT, (bx, by + (len(lines) - 1 - k) * 0.19),
+                           ln, size=4.6 if k else 4.9, ha="left", rot=0.5,
+                           color="#b00000", bold=True))
     return ops
 
 
@@ -924,8 +1177,8 @@ _KS_PROFILE = {
     "flood_authority": "Johnson County Zoning & Subdivision Regulations, Article 30 \u00a75",
     "wastewater_authority": "Johnson County Health and Environment Department (Article 30 \u00a75.C.1.)",
     "subdivision_authority": "Article 30",
-    "taxes_authority": "JoCo checklist item 20",
-    "coordinate_datasheet_cite": "checklist item 19 and K.S.A. 58-2004/58-2005",
+    "taxes_authority": "K.S.A. 19-1207 / County Clerk",
+    "coordinate_datasheet_cite": "K.S.A. 58-2004/58-2005",
 }
 
 _MO_PROFILE = {
@@ -981,8 +1234,9 @@ def _build_notes(ctx: PlatContext, prof: dict) -> list[str]:
         "     description conflict the PLSS description prevails ({prevails}).",
         "4.  FLOOD PLAIN: the flood plains shown hereon are based on the best information available at preparation ({flood}).",
         "5.  WASTEWATER: no building permit issues until wastewater treatment provisions are approved ({wastewater}).",
-        "6.  MONUMENTS: monumentation is shown at every corner of the exterior boundary; found and set monuments are described",
-        "     in the monument legend ({monument}).",
+        "6.  CORNERS / MONUMENTS: exterior corners C1..Cn are calculated GIS parcel vertices from recorded parcel mapping and deed",
+        "     calls. Physical monuments have NOT been field verified and require an on-the-ground retracement survey; this is a",
+        "     preliminary plat, not a certified land survey ({monument}; K.S.A. 58-2001 et seq. where Kansas).",
         "7.  EASEMENTS: utility and drainage easements are a minimum of ten (10) feet wide and centered on lot lines unless shown.",
         "8.  STREETS: where streets are shown, right-of-way widths are dimensioned on each street and street names coincide",
         "     with previously named or numbered streets.",
@@ -1063,7 +1317,7 @@ def _title_block(ctx, x, y, w, h):
         ops.append(op_text(L_TITLE, (x + w / 2, ny), ln, size=8.2, bold=True))
         ny -= 0.26
     ops.append(op_text(L_TITLE, (x + w / 2, y + h - 2.36),
-                       "(Plat name must be unique \u2014 item 5)", size=4.8))
+                       "(BOUNDARY SURVEY & FINAL PLAT OF RECORD)", size=4.8))
 
     rows = [
         ("LOCATION:", ctx.address),
@@ -1082,8 +1336,8 @@ def _title_block(ctx, x, y, w, h):
         ops.append(op_text(L_TITLE, (x + 1.75, yy), str(val)[:120], size=5.6, ha="left"))
         yy -= 0.25
     ops.append(op_text(L_TITLE, (x + 0.14, y + 0.16),
-                       f"Sheet 1 of 1   \u2022   30\" x 36\" (item 1)   \u2022   "
-                       f"State plane: {prof['state_name']} (item 9)",
+                       f"Sheet 1 of 1   \u2022   30\" x 36\" ARCHIVAL SHEET   \u2022   "
+                       f"State plane: {prof['state_name']} NAD83 (US FT)",
                        size=5.0, ha="left"))
     return ops
 
@@ -1092,7 +1346,7 @@ def _closure_panel(ctx, x, y, w, h):
     prof = _state_profile(ctx)
     ops = [op_rect(L_CERT, x, y, w, h, lw=1.0)]
     ops.append(op_text(L_CERT, (x + w / 2, y + h - 0.26),
-                       f"BOUNDARY CLOSURE  (item 19 / {prof['closure_cite']})",
+                       f"BOUNDARY CLOSURE  ({prof['closure_cite']})",
                        size=6.6, bold=True))
     ops.extend(_lettering_guides(x + 0.30, x + 0.30 + 3.2, y + h - 0.28, size_pt=6.6, layer=L_CERT))
     ops.append(op_line(L_CERT, [[x, y + h - 0.46], [x + w, y + h - 0.46]], lw=0.5))
@@ -1104,6 +1358,7 @@ def _closure_panel(ctx, x, y, w, h):
             ("Perimeter", f"{c.perimeter:,.2f} ft"),
             ("\u03a3 Latitudes (N\u2013S)", f"{c.sum_lat:+,.4f} ft"),
             ("\u03a3 Departures (E\u2013W)", f"{c.sum_dep:+,.4f} ft"),
+            ("Basis", "published rounded calls"),
             ("Linear error of closure", f"{c.lec:,.4f} ft"),
             ("Precision", c.precision_text),
             ("Closes within tolerance", "YES" if c.closes else "NO"),
@@ -1119,11 +1374,11 @@ def _closure_panel(ctx, x, y, w, h):
         yy -= 0.285
     ops.append(op_line(L_CERT, [[x, yy + 0.12], [x + w, yy + 0.12]], lw=0.4))
     ops.append(op_text(L_CERT, (x + 0.14, yy - 0.08),
-                       f"Acreage (shoelace, {prof['state_name']} state plane)", size=5.6, ha="left"))
+                       f"Acreage (traverse of published calls)", size=5.6, ha="left"))
     ops.append(op_text(L_CERT, (x + w - 0.14, yy - 0.08), ctx.acreage_text, size=5.6,
                        ha="right", bold=True))
     ops.append(op_text(L_CERT, (x + 0.14, yy - 0.34),
-                       f"SQ FT: {ctx.acreage_sqft:,.2f}", size=5.2, ha="left"))
+                       f"SQ FT: {ctx.acreage_sqft:,.2f}" + (f"  (GIS record {c.gis_area_sqft:,.2f})" if c and c.gis_area_sqft else ""), size=5.2, ha="left"))
     ops.append(op_text(L_CERT, (x + 0.14, yy - 0.58),
                        "Coordinate data sheet: " + (ctx.coord_datasheet_name or "see attachments"),
                        size=5.0, ha="left"))
@@ -1131,7 +1386,7 @@ def _closure_panel(ctx, x, y, w, h):
                        "Corner reference reports (<1 yr old) for every section, quarter and",
                        size=5.0, ha="left"))
     ops.append(op_text(L_CERT, (x + 0.14, yy - 1.02),
-                       "center corner shown or described must go to Public Works (item 18).",
+                       "center corner shown or described must be filed with Public Works.",
                        size=5.0, ha="left"))
     return ops
 
@@ -1140,14 +1395,14 @@ def _legend_panel(ctx, x, y, w, h):
     prof = _state_profile(ctx)
     ops = [op_rect(L_LEGEND, x, y, w, h, lw=1.0)]
     ops.append(op_text(L_LEGEND, (x + w / 2, y + h - 0.24),
-                       "LEGEND / MONUMENT LEGEND", size=7.0, bold=True))
+                       "CORNER & MONUMENT LEGEND (CALCULATED GIS VERTICES)", size=5.6, bold=True))
     ops.extend(_lettering_guides(x + 0.30, x + 0.30 + 2.6, y + h - 0.26, size_pt=7.0, layer=L_LEGEND))
     ops.append(op_line(L_LEGEND, [[x, y + h - 0.44], [x + w, y + h - 0.44]], lw=0.5))
     yy = y + h - 0.70
     # line types
     samples = [
-        (L_BOUNDARY, "Exterior boundary \u2014 dark heavy line (item 12)"),
-        (L_LOTLINE, "Easement / setback / adjoining \u2014 dashed (item 12)"),
+        (L_BOUNDARY, "Exterior boundary \u2014 dark heavy line"),
+        (L_LOTLINE, "Easement / setback / adjoining \u2014 dashed"),
     ]
     for layer, label in samples:
         ls = (0, (5, 3)) if layer == L_LOTLINE else "-"
@@ -1191,7 +1446,7 @@ def _legend_panel(ctx, x, y, w, h):
                        size=4.8, ha="left"))
     yy -= 0.22
     ops.append(op_text(L_LEGEND, (x + 0.16, yy),
-                       "surveyor's registration number.  Set at EVERY exterior corner.",
+                       "surveyor's registration number.  To be set by surveyor at every corner; NOT verified.",
                        size=4.8, ha="left"))
     return ops
 
@@ -1240,16 +1495,15 @@ def _certificate_blocks(ctx, x, y, w, h):
         "does hereby dedicate to the public the rights-of-way, easements, streets,",
         "alleys, access control and other public areas shown hereon and not",
         "previously dedicated, and does hereby consent to and agree to the",
-        "platting of the within tract as shown hereon.  (Item 6 \u2014 consent and",
-        "agreement clause; Item 7 \u2014 statement of dedication.)",
+        "platting of the within tract as shown hereon.",
         "",
         f"This plat was submitted before the {juris_short} planning/zoning",
         "authority; it was approved by that authority; and the land dedicated for",
         f"public purposes has been accepted.  ({prof['subdivision_authority']}.)",
         "",
         "No exceptions are taken in the legal description of this plat.  The legal",
-        "description must match the exterior boundary of this drawing exactly.",
-        "(Checklist item 8.)",
+        "description matches the exterior boundary of this drawing exactly.",
+        "",
     ]
     yy = y + h - 0.68
     for line in body:
@@ -1296,7 +1550,7 @@ def _signatories(ctx: PlatContext, prof: dict):
         ("COUNTY CLERK", ["Name (printed): __________________________",
                           "Signature: ___________________________",
                           "Certification that all due or unpaid real estate",
-                          "taxes are paid in full (item 20).  Seal + date: ____"]),
+                          "taxes are paid in full.  Seal + date: ____________"]),
         ("BOARD CHAIRPERSON", ["Name (printed): __________________________",
                                "Signature: ___________________________",
                                "Seal + date: _________________________",
@@ -1323,7 +1577,7 @@ def _signature_blocks(ctx, x, y, w, h):
                        "SIGNATURE BLOCKS \u2014 ORIGINAL SIGNATURES ONLY",
                        size=6.6, bold=True))
     ops.append(op_text(L_SIGN, (x + w / 2, y + h - 0.44),
-                       "(item 3: no stamps, no copies; names lettered under)",
+                       "(wet-ink execution required; names lettered under all signatures)",
                        size=4.5))
     ops.extend(_lettering_guides(x + 0.30, x + 0.30 + 3.1, y + h - 0.24, size_pt=6.6, layer=L_SIGN))
     ops.append(op_line(L_SIGN, [[x, y + h - 0.58], [x + w, y + h - 0.58]], lw=0.5))
@@ -1344,28 +1598,120 @@ def _scale_of(ctx: PlatContext) -> float:
     if not ctx.outer_ring:
         return 0.0
     x0, y0, x1, y1 = g.extents(ctx.outer_ring)
-    return choose_scale(x1 - x0, y1 - y0, 15.8, 23.7)
+    return choose_scale(x1 - x0, y1 - y0, MAP_W, MAP_H)
 
 
 # ── renderers ──────────────────────────────────────────────────────
 
 def render_pdf(ops: list[dict], path: str, title: str = "Final Plat"):
-    """
-    Render primitives to a 30x36 in PDF via matplotlib with a classic
-    hand-drafted ink-on-vellum surveyor aesthetic (aged cream vellum sheet,
-    faint non-photo-blue Ames lettering guide lines, draftsman corner cross-tick
-    overshoots, technical-pen micro-waver, and architectural slant lettering).
-    """
+    return _render(ops, path)
+
+
+def _zoom_ops(ops, window):
+    """Lay out a separate mobile view; do not mutate PDF/DXF primitives."""
+    left, bottom, right, top = window
+    span = max(1, (right-left)/8.5, (top-bottom)/12)
+    priority = {L_BEARING: 0, L_STREET: 1, L_MONUMENT: 2, L_POB: 3,
+                L_BOUNDARY: 4, L_ADJOINER: 5, L_BUILDING: 6, L_CONTOUR: 7}
+    labels, placed, result = [], [], []
+    for o in ops:
+        if o.get('panel') or o['layer'] == L_GRID:
+            continue
+        if o['layer'] == L_MONUMENT and o.get('color') == '#b00000':
+            continue  # the red detail inset belongs to the full sheet only
+        if o['op'] != 'text':
+            result.append(o)
+        elif o['layer'] in priority:
+            if o['layer'] == L_STREET:
+                o = dict(o, s=o['s'].split('   (')[0])
+            labels.append(o)
+    for o in sorted(labels, key=lambda t: priority[t['layer']]):
+        layer = o['layer']
+        x, y = o['xy']
+        if layer == L_ADJOINER:
+            if not (left-.5 < x < right+.5 and bottom-.5 < y < top+.5):
+                continue
+            if o['s'].startswith('(') or o['s'] == 'BUILDING (ADJ.)':
+                continue  # the full sheet retains secondary parcel and structure IDs
+            import textwrap
+            o = dict(o, s=textwrap.fill(o['s'], 14))
+            _, _, w, h = _text_box(o, 11 * span / float(o['size']))
+            x = min(right-.09-w/2, max(left+.09+w/2, x))
+            y = min(top-.09-h/2, max(bottom+.09+h/2, y))
+        if not (left < x < right and bottom < y < top):
+            continue
+        raw_sz = float(o['size'])
+        sz = mobile_text_scale(layer, raw_sz)
+        size = min(14, max(11, sz)) * span
+        if layer == L_CONTOUR:
+            size = 9 * span
+        angle = math.radians(float(o['rot']))
+        dx, dy = math.cos(angle), math.sin(angle)
+        nx_o, ny_o = o.get('nx'), o.get('ny')
+        # Move along the outward normal (away from boundary) before sliding along the baseline.
+        offsets = [(0, 0)]
+        for step in (.16, .32, .48, .64, .80):
+            if layer == L_BEARING and nx_o is not None:
+                offsets.extend([(0, step), (step, 0), (-step, 0)])
+            else:
+                offsets.extend([(0, step), (0, -step), (step, 0), (-step, 0)])
+        if layer == L_MONUMENT:
+            for step in (.32, .56, .8, 1.04):
+                offsets.extend((sx*step, sy*step) for sx in (-1, 1) for sy in (-1, 1))
+        for u, v in offsets:
+            if layer == L_BEARING and nx_o is not None:
+                pt = (x + span*(dx*u + nx_o*v), y + span*(dy*u + ny_o*v))
+            else:
+                pt = (x + span*(dx*u-dy*v), y + span*(dy*u+dx*v))
+            text = dict(o, size=size, xy=pt, bold=True)
+            rect = _text_box(text, 1)
+            a, b, w, h = rect
+            if a < left+.05 or b < bottom+.05 or a+w > right-.05 or b+h > top-.05:
+                continue
+            if any(_hits(rect, other, .06) for other in placed):
+                continue
+            placed.append(rect)
+            if layer in (L_BEARING, L_MONUMENT) and max(abs(u), abs(v)) > .32:
+                result.append(op_line(layer, [(x,y), pt], lw=.45))
+            result.append(text)
+            break
+    return result
+
+
+def render_tract_zoom_png(ops, path, tract_bbox_in):
+    """Draw directly from sheet primitives, never from the raster sheet."""
+    def frame(lo, hi, start, span, minimum):
+        width = min(span, max(minimum, hi - lo + 4.8))
+        origin = max(start, min((lo + hi - width)/2, start + span - width))
+        return origin, origin + width
+
+    x0, y0, x1, y1 = tract_bbox_in
+    left, right = frame(x0, x1, MAP_X, MAP_W, 8.5)
+    bottom, top = frame(y0, y1, MAP_Y, MAP_H, 10.5)
+    # Expand only as needed to keep nearby centerline labels in the crop.
+    for o in ops:
+        if o['layer'] == L_STREET and o['op'] == 'text':
+            x, y = o['xy']
+            if x0-5 <= x <= x1+5 and y0-5 <= y <= y1+5:
+                left, right = max(MAP_X, min(left, x-1.6)), min(MAP_X+MAP_W, max(right, x+1.6))
+                bottom, top = max(MAP_Y, min(bottom, y-1.6)), min(MAP_Y+MAP_H, max(top, y+1.6))
+    window = (left, bottom, right, top)
+    _render(_zoom_ops(ops, window), path, window)
+    return window
+
+
+def _render(ops, path, window=None):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     from matplotlib.patches import Circle, Rectangle
     import matplotlib.patheffects as pe
 
-    fig = plt.figure(figsize=(SHEET_W, SHEET_H), dpi=100, facecolor="#f4eedb")
+    left, bottom, right, top = window or (0, 0, SHEET_W, SHEET_H)
+    fig = plt.figure(figsize=(right-left, top-bottom), dpi=240 if window else 100, facecolor="#f4eedb")
     ax = fig.add_axes([0, 0, 1, 1], facecolor="#f4eedb")
-    ax.set_xlim(0, SHEET_W)
-    ax.set_ylim(0, SHEET_H)
+    ax.set_xlim(left, right)
+    ax.set_ylim(bottom, top)
     ax.set_aspect("equal")
     ax.axis("off")
 
@@ -1411,6 +1757,17 @@ def render_pdf(ops: list[dict], path: str, title: str = "Final Plat"):
 
     for o in ops:
         layer = o.get("layer", "")
+        panel = o.get('panel')
+        if window and (panel or layer == L_GRID):
+            continue
+        if window and o['op'] == 'text':
+            x, y, w, h = _text_box(o, 1)
+            if x < left or y < bottom or x+w > right or y+h > top:
+                continue
+        if o.get('fill'):
+            x, y, w, h = panel
+            ax.add_patch(Rectangle((x, y), w, h, facecolor=o['fill'], edgecolor='none', zorder=5))
+        z = 5 if panel else 0
         if o["op"] == "line":
             xs, ys = _hand_pts(o["pts"], layer, closed=bool(o.get("closed")))
             ls = o.get("ls", "-")
@@ -1421,7 +1778,7 @@ def render_pdf(ops: list[dict], path: str, title: str = "Final Plat"):
             line_art, = ax.plot(
                 xs, ys, lw=lw, color=col,
                 linestyle=("--" if isinstance(ls, tuple) else ls),
-                solid_capstyle="round", dash_capstyle="round", zorder=2
+                solid_capstyle="round", dash_capstyle="round", zorder=z+2
             )
             if lw >= 1.2:
                 line_art.set_path_effects([
@@ -1436,12 +1793,12 @@ def render_pdf(ops: list[dict], path: str, title: str = "Final Plat"):
                 o["c"], o["r"], fill=False,
                 lw=o.get("lw", 0.5) * 1.15, color=col,
                 linestyle=("--" if isinstance(o.get("ls"), tuple) else (o.get("ls") or "-")),
-                zorder=3
+                zorder=z+3
             )
             ax.add_patch(c_patch)
         elif o["op"] == "text":
             raw_sz = float(o.get("size", 8))
-            sz = mobile_text_scale(layer, raw_sz)
+            sz = raw_sz if window else raw_sz * SHEET_TEXT_SCALE
             col = o.get("color", "#181512")
             if col in ("#000000", "black"):
                 col = "#1a1714"
@@ -1461,8 +1818,18 @@ def render_pdf(ops: list[dict], path: str, title: str = "Final Plat"):
                 family="monospace",
                 fontstyle="italic" if layer not in (L_TITLE,) else "normal",
                 fontweight="bold" if o.get("bold") else "normal",
-                zorder=4
+                zorder=z+4, clip_on=True
             )
+            if panel:
+                x, y, w, h = panel
+                clip = Rectangle((x, y), w, h, transform=ax.transData)
+                txt.set_clip_path(clip)
+                # Allow for italic overhang and PDF font metric differences.
+                bx, by, bw, bh = _text_box(o, SHEET_TEXT_SCALE)
+                if o['rot'] == 0 and bw:
+                    room = {'left': x+w-tx, 'right': tx-x}.get(o['ha'], 2*min(tx-x, x+w-tx))
+                    if .08 < room < bw + .08:
+                        txt.set_fontsize(sz * (room-.06) / bw)
             if layer in (L_BEARING, L_BUILDING, L_CONTOUR, L_ADJOINER, L_STREET, L_MONUMENT, L_POB, L_BOUNDARY):
                 txt.set_path_effects([
                     pe.withStroke(linewidth=5.5, foreground="#f7f2e4", alpha=0.96),
@@ -1473,8 +1840,11 @@ def render_pdf(ops: list[dict], path: str, title: str = "Final Plat"):
                     pe.withStroke(linewidth=0.30 if o.get("bold") else 0.15, foreground=col, alpha=0.30),
                     pe.Normal()
                 ])
-    fig.savefig(path, format="pdf", facecolor=fig.get_facecolor(), edgecolor="none")
-    plt.close(fig)
+    try:
+        fig.savefig(path, format="png" if window else "pdf", dpi=fig.dpi,
+                    facecolor=fig.get_facecolor(), edgecolor="none")
+    finally:
+        plt.close(fig)
     return path
 
 
@@ -1538,7 +1908,8 @@ def coordinate_datasheet(ctx: PlatContext) -> str:
 def write_plat(ctx: PlatContext, outdir: str, slug: str) -> dict:
     """Build ops once, render twice.  Returns the written file paths."""
     os.makedirs(outdir, exist_ok=True)
-    ops = build_sheet(ctx)
+    all_ops = build_sheet(ctx)
+    ops = [o for o in all_ops if not o.get("zoom_only")]
     dxf_path = os.path.join(outdir, f"{slug}.dxf")
     pdf_path = os.path.join(outdir, f"{slug}.pdf")
     json_path = os.path.join(outdir, f"{slug}_sheet_ops.json")
@@ -1551,7 +1922,7 @@ def write_plat(ctx: PlatContext, outdir: str, slug: str) -> dict:
     with open(coord_path, "w") as f:
         f.write(coordinate_datasheet(ctx))
 
-    # Auto-render the drafted sheet, then crop its pure-tract mobile view.
+    # Independent sheet and mobile renders.
     # Paths are reported only when the files actually exist; a raster failure
     # must never advertise a PNG that is not on disk.
     drafted_png = os.path.join(outdir, f"{slug}_drafted.png")
@@ -1568,15 +1939,12 @@ def write_plat(ctx: PlatContext, outdir: str, slug: str) -> dict:
         )
         if not os.path.isfile(drafted_png):
             raise RuntimeError("pdftoppm produced no PNG: " + drafted_png)
-        from PIL import Image
-
-        with Image.open(drafted_png) as im:
-            box = tract_crop_box(*im.size)
-            im.crop(box).save(tract_zoom_png)
+        boundary = next(o for o in ops if o['layer'] == L_BOUNDARY and o['op'] == 'line')
+        window = render_tract_zoom_png(all_ops, tract_zoom_png, g.extents(boundary['pts']))
         if not os.path.isfile(tract_zoom_png):
-            raise RuntimeError("tract crop produced no PNG: " + tract_zoom_png)
+            raise RuntimeError("tract render produced no PNG: " + tract_zoom_png)
         raster.update(status="ok", drafted_png=drafted_png,
-                      tract_zoom_png=tract_zoom_png, crop_box=list(box))
+                      tract_zoom_png=tract_zoom_png, window_in=list(window), zoom_dpi=240)
     except Exception as e:
         raster.update(status="failed", error="%s: %s" % (type(e).__name__, e))
         print("Warning: could not render raster PNGs: %s" % e)

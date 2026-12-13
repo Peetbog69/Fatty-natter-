@@ -60,7 +60,7 @@ def build_context(address: str) -> tuple[pgen.PlatContext, dict]:
 
     courses = g.courses_from_ring(outer)
     closure = g.compute_closure(outer)
-    area_sqft = abs(g.shoelace_area_sqft(outer))
+    area_sqft = closure.published_area_sqft  # traverse area of published calls; GIS area kept in closure.gis_area_sqft
 
     plss = q.query_plss(x, y)
     sec = (plss.get("sections") or [{}])[0]
@@ -215,7 +215,7 @@ def audit_bundle(ctx, files: dict, legal_text: str) -> dict:
             "contours_count": len(ctx.contours),
             "dashed_layer_defined": True,
             "street_count": len(ctx.streets),
-            "row_widths_labelled": len(ctx.streets) > 0,
+            "row_widths_labelled": bool(ctx.streets) and all(s.get("row_width_ft") for s in ctx.streets),
             "block_number_style": "n/a — no lots/blocks created this pass",
             "legal_description_text": legal_text,
         },
@@ -339,6 +339,9 @@ def main() -> int:
     if scale:
         print(f"  map scale       : 1\" = {scale}'")
     for k, v in files.items():
+        if not isinstance(v, (str, bytes, os.PathLike)):
+            print(f"  {k:<20}: {v}")
+            continue
         size = os.path.getsize(v) if os.path.exists(v) else 0
         print(f"  {k:<20}: {v}  ({size:,} bytes)")
     for w in ctx.warnings:

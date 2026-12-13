@@ -178,6 +178,10 @@ class ClosureResult:
     closes: bool
     ksls_ok: bool              # within 1:10,000 + 0.10 ft
     tolerance_ft: float
+    published_area_sqft: float = 0.0   # shoelace area of the traverse of published calls
+    gis_perimeter: float = 0.0         # perimeter of raw GIS vertices
+    gis_area_sqft: float = 0.0         # shoelace area of raw GIS vertices
+    basis: str = "published calls"
 
     def as_dict(self) -> dict:
         return {
@@ -190,6 +194,10 @@ class ClosureResult:
             "closes": self.closes,
             "ksls_1_10000_plus_0_10ft_ok": self.ksls_ok,
             "ksls_tolerance_ft": round(self.tolerance_ft, 4),
+            "closure_basis": "published rounded calls (bearings to 1 arc-second, distances to 0.01 ft)",
+            "traverse_area_sqft": round(self.published_area_sqft, 2),
+            "gis_area_sqft": round(self.gis_area_sqft, 2),
+            "gis_perimeter_ft": round(self.gis_perimeter, 2),
         }
 
 
@@ -213,16 +221,34 @@ def compute_closure(ring: Sequence[Sequence[float]], tolerance_denominator: int 
         x2, y2 = pts[(i + 1) % n]
         courses.append(Course(i, x1, y1, x2, y2))
 
-    perimeter = sum(c.distance for c in courses)
-    sum_lat = sum(c.latitude for c in courses)
-    sum_dep = sum(c.departure for c in courses)
+    gis_perimeter = sum(c.distance for c in courses)
+    gis_area = abs(shoelace_area_sqft(pts))
+
+    # Closure is computed from the PUBLISHED calls (bearing rounded to 1",
+    # distance rounded to 0.01 ft), not from the unrounded GIS vertices --
+    # the latter close to zero by construction (vertex N loops to vertex 0).
+    sum_lat = sum_dep = perimeter = 0.0
+    tx, ty = 0.0, 0.0
+    trav = [(tx, ty)]
+    for c in courses:
+        dist = round(c.distance, 2)
+        az = _published_azimuth(c.bearing)
+        dy = dist * math.cos(math.radians(az))
+        dx = dist * math.sin(math.radians(az))
+        sum_lat += dy
+        sum_dep += dx
+        perimeter += dist
+        tx += dx
+        ty += dy
+        trav.append((tx, ty))
     lec = math.hypot(sum_dep, sum_lat)
     tol = perimeter / tolerance_denominator + tolerance_additive_ft
-    ratio = (perimeter / lec) if lec > 1e-9 else float("inf")
+    ratio = (perimeter / lec) if lec > 1e-6 else float("inf")
     if ratio == float("inf"):
-        ptext = "1:exact (no error of closure)"
+        ptext = "1:exact (published calls close within 0.000001 ft)"
     else:
-        ptext = f"1 part in {round(ratio):,}"
+        ptext = f"1:{round(ratio):,}"
+    pub_area = abs(shoelace_area_sqft(trav)) if n >= 3 else 0.0  # includes the closing (misclosure) leg
     return ClosureResult(
         perimeter=perimeter,
         sum_lat=sum_lat,
@@ -233,7 +259,16 @@ def compute_closure(ring: Sequence[Sequence[float]], tolerance_denominator: int 
         closes=(lec <= tol),
         ksls_ok=(lec <= tol),
         tolerance_ft=tol,
+        published_area_sqft=pub_area,
+        gis_perimeter=gis_perimeter,
+        gis_area_sqft=gis_area,
     )
+
+
+def _published_azimuth(bearing: str) -> float:
+    b = bearing.strip().upper()
+    cardinal = {"NORTH": 0.0, "EAST": 90.0, "SOUTH": 180.0, "WEST": 270.0}
+    return cardinal[b] if b in cardinal else azimuth_from_bearing(bearing)
 
 
 def courses_from_ring(ring: Sequence[Sequence[float]]) -> list[Course]:
